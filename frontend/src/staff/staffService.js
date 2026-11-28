@@ -102,3 +102,14 @@ export const staffManageApi = {
   closeRoom: (token, body) => staffRequest(token, '/closures', { method: 'POST', body }),
   reopen: (token, id) => staffRequest(token, `/closures/${id}`, { method: 'DELETE' }),
 };
+
+/** Usage Reports tab. */
+export const staffUsageApi = {
+  usage: (token, { from, to, type } = {}) => {
+    const params = new URLSearchParams();
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    if (type) params.set('type', type);
+    return staffRequest(token, `/usage?${params}`);
+  },
+};
