@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReservationsPanel from './ReservationsPanel';
 import ScanDesk from './ScanDesk';
 import ReportAnalyzer from './ReportAnalyzer';
+import UsageReports from './UsageReports';
 import { staffApi } from './staffService';
 import { tokenStore } from '../auth/authService';
 import './StaffDashboard.css';
@@ -39,6 +40,7 @@ const NAVIGATION = [
   ['extensions', '↗', 'Extensions'],
   ['reports', '✎', 'Issue Reports'],
   ['analyzer', '✦', 'AI Report Analyzer'],
+  ['usage', '▨', 'Usage Reports'],
 ];
 
 const STATUS_LABELS = {
@@ -813,6 +815,8 @@ export default function StaffDashboard({ token, user }) {
           )}
 
           {/* REPORT ANALYZER + REVIEW QUEUE */}
+          {tab === 'usage' && <UsageReports token={token} />}
+
           {tab === 'analyzer' && (
             <>
               <section className="staff-panel">
