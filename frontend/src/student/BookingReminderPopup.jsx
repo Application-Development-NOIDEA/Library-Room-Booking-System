@@ -41,6 +41,8 @@ export default function BookingReminderPopup({ onViewBookings }) {
 
     let cancelled = false;
     let checking = false;
+    let lastCheck = 0; // the timer and window focus ask the server at most every 30 s
+    const MIN_GAP_MS = 30000;
 
     const storageKey = `psz-reminders-shown-${user.id}`;
 
@@ -59,7 +61,8 @@ export default function BookingReminderPopup({ onViewBookings }) {
     );
 
     async function checkReminders() {
-      if (cancelled || checking) return;
+      if (cancelled || checking || Date.now() - lastCheck < MIN_GAP_MS) return;
+      lastCheck = Date.now();
 
       checking = true;
 
@@ -121,7 +124,7 @@ export default function BookingReminderPopup({ onViewBookings }) {
 
     const interval = window.setInterval(
       checkReminders,
-      20000
+      60000
     );
 
     window.addEventListener("focus", checkReminders);

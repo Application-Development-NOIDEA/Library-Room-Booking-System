@@ -36,6 +36,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Save a login token's "last used" time at most every 5 minutes, not on every click
+        \Laravel\Sanctum\Sanctum::usePersonalAccessTokenModel(\App\Models\PersonalAccessToken::class);
+
         // Email a copy of every new notification (the bell has it too)
         \App\Models\UserNotification::created(fn (\App\Models\UserNotification $n) => app(\App\Services\NotificationMailer::class)->send($n));
     }
