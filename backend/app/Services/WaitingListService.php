@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Http\Controllers\BookingController;
 use App\Http\Controllers\RoomController;
 use App\Models\Booking;
 use App\Models\Room;
@@ -211,6 +212,16 @@ private function releaseNoShow(int $bookingId, Carbon $deadline, Carbon $now): b
             ->overlapping($start, $end)
             ->exists();
         if ($alreadyBooked) {
+            return false;
+        }
+
+        // Not eligible while they already hold the most upcoming bookings allowed:
+        // the room goes to the next student in line instead.
+        $upcoming = Booking::active()
+            ->where('user_id', $entry->user_id)
+            ->where('end_at', '>', $now)
+            ->count();
+        if ($upcoming >= BookingController::MAX_UPCOMING_PER_STUDENT) {
             return false;
         }
 
