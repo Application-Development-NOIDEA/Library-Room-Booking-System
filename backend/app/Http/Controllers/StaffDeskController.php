@@ -93,6 +93,11 @@ class StaffDeskController extends Controller
                 'room' => $x->booking?->room?->room_code,
                 'current_end' => $x->booking?->end_at->copy()->setTimezone(self::TZ)->format('H:i'),
                 'requested_end' => $x->requested_end_at->copy()->setTimezone(self::TZ)->format('H:i'),
+                'requested_at' => $x->requested_at?->copy()->setTimezone(self::TZ)->format('j M, g:i A'),
+                'extra_hours' => $x->status === 'pending' && $x->booking
+                    ? (int) round($x->booking->end_at->diffInMinutes($x->requested_end_at, false) / 60)
+                    : null,
+                'too_late' => $x->status === 'pending' && $x->requested_end_at->lessThanOrEqualTo(now()),
                 'status' => $x->status,
             ])->values(),
             'reports' => $reports->map(fn (IssueReport $r) => [
@@ -363,11 +368,19 @@ class StaffDeskController extends Controller
     }
 
     /* ------------------------------------------------------------------
-     | PATCH /api/staff/extensions/{extension}/decision   { decision: approved | rejected }
+     | PATCH /api/staff/extensions/{extension}/decision   { decision: approved | rejected, reason? }
+     |
+     | Students ask for more time in My Bookings (BookingExtensionController);
+     | staff decide here. Approving re-checks priority: the room must still be
+     | free and nobody on the waiting list may want that time. The student gets
+     | a notification (bell + email) either way.
      * ------------------------------------------------------------------ */
     public function decideExtension(Request $request, int $extension): JsonResponse
     {
-        $data = $request->validate(['decision' => ['required', Rule::in(['approved', 'rejected'])]]);
+        $data = $request->validate([
+            'decision' => ['required', Rule::in(['approved', 'rejected'])],
+            'reason' => ['nullable', 'string', 'max:200'],
+        ]);
 
         $outcome = DB::transaction(function () use ($extension, $data) {
             $ext = BookingExtension::whereKey($extension)->lockForUpdate()->first();
@@ -379,26 +392,27 @@ class StaffDeskController extends Controller
                 return [409, 'This request has already been decided.'];
             }
 
-            if ($data['decision'] === 'approved') {
-                $booking = Booking::with('room')->whereKey($ext->booking_id)->lockForUpdate()->first();
+            $booking = Booking::with('room')->whereKey($ext->booking_id)->lockForUpdate()->first();
 
+            if ($data['decision'] === 'approved') {
                 if (! $booking || ! in_array($booking->status, [Booking::STATUS_CONFIRMED, Booking::STATUS_CHECKED_IN], true)) {
                     return [422, 'That booking is no longer active.'];
                 }
                 if ($ext->requested_end_at->lessThanOrEqualTo($booking->end_at)) {
                     return [422, 'The requested end time is not later than the current end time.'];
                 }
+                if ($ext->requested_end_at->lessThanOrEqualTo(now())) {
+                    return [422, 'Too late: the extra time asked for has already passed. Reject this request.'];
+                }
                 if ($booking->room?->status !== 'active') {
                     return [422, 'The room is under maintenance.'];
                 }
 
-                $clash = Booking::active()
-                    ->where('room_id', $booking->room_id)
-                    ->where('id', '!=', $booking->id)
-                    ->overlapping($booking->end_at, $ext->requested_end_at)
-                    ->exists();
-                if ($clash) {
-                    return [422, 'Another booking uses this room right after the current end time.'];
+                // Same room locked, so two approvals can't hand out the same hour.
+                Room::whereKey($booking->room_id)->lockForUpdate()->first();
+                $blocker = BookingExtensionController::blocker($booking, $booking->end_at->copy(), $ext->requested_end_at->copy());
+                if ($blocker) {
+                    return [422, 'Cannot approve: '.lcfirst($blocker)];
                 }
 
                 $booking->end_at = $ext->requested_end_at;
@@ -408,6 +422,10 @@ class StaffDeskController extends Controller
             $ext->status = $data['decision'];
             $ext->save();
 
+            if ($booking) {
+                $this->notifyExtensionDecision($booking, $ext, $data['reason'] ?? null);
+            }
+
             return null;
         });
 
@@ -415,7 +433,26 @@ class StaffDeskController extends Controller
             return response()->json(['message' => $outcome[1]], $outcome[0]);
         }
 
-        return response()->json(['message' => 'Extension '.$data['decision'].'.']);
+        return response()->json(['message' => 'Extension '.$data['decision'].'. The student has been notified.']);
+    }
+
+    private function notifyExtensionDecision(Booking $booking, BookingExtension $ext, ?string $reason): void
+    {
+        $room = $booking->room?->room_name ?? 'your room';
+        $approved = $ext->status === BookingExtension::STATUS_APPROVED;
+
+        $message = $approved
+            ? "Your extension for {$room} was approved. Your booking now ends at ".BookingExtensionController::time($booking->end_at).'.'
+            : "Your extension request for {$room} was not approved. Please finish by ".BookingExtensionController::time($booking->end_at).'.'
+                .($reason ? ' Reason: '.trim($reason) : '');
+
+        \App\Models\UserNotification::create([
+            'user_id' => $booking->user_id,
+            'message_type' => $approved ? 'extension_approved' : 'extension_rejected',
+            'message' => $message,
+            'delivered_at' => now(),
+            'status' => 'sent',
+        ]);
     }
 
     /* ------------------------------------------------------------------

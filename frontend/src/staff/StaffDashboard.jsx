@@ -148,6 +148,7 @@ export default function StaffDashboard({ token, user }) {
   const [summary, setSummary] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [now, setNow] = useState(new Date());
+  const pendingExtensions = data.extensions.filter((x) => x.status === 'pending').length;
 
   // Keep the greeting / date fresh without a reload
   useEffect(() => {
@@ -175,6 +176,13 @@ export default function StaffDashboard({ token, user }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Extension requests arrive in the last 15 minutes of a booking, so keep the list fresh while it is open
+  useEffect(() => {
+    if (tab !== 'extensions') return undefined;
+    const timer = window.setInterval(load, 30 * 1000);
+    return () => window.clearInterval(timer);
+  }, [tab, load]);
 
   /* Run a staff action, show the result, then refresh everything from the server. */
   async function act(task, okMessage) {
@@ -364,6 +372,9 @@ export default function StaffDashboard({ token, user }) {
             >
               <span aria-hidden="true">{symbol}</span>
               {name}
+              {id === 'extensions' && pendingExtensions > 0 && (
+                <em className="staff-nav-badge">{pendingExtensions}</em>
+              )}
               {id === 'analyzer' && queue.pending_count > 0 && (
                 <em className="staff-nav-badge">{queue.pending_count}</em>
               )}
@@ -692,6 +703,10 @@ export default function StaffDashboard({ token, user }) {
           {tab === 'extensions' && (
             <section className="staff-panel">
               <h2>Booking Extensions</h2>
+              <p className="staff-muted">
+                Students ask in the last 15 minutes of a booking. Requests that clash with another booking or the waiting list
+                are refused automatically; the rest wait here for you. Approving checks again that the room is still free.
+              </p>
 
               <div className="staff-table-scroll">
                 <table className="staff-table">
@@ -701,7 +716,8 @@ export default function StaffDashboard({ token, user }) {
                       <th>Student</th>
                       <th>Room</th>
                       <th>Ends</th>
-                      <th>Requested end</th>
+                      <th>Asks until</th>
+                      <th>Asked at</th>
                       <th>Status</th>
                       <th>Action</th>
                     </tr>
@@ -714,8 +730,15 @@ export default function StaffDashboard({ token, user }) {
                           <td>{item.student}</td>
                           <td>{item.room}</td>
                           <td>{item.current_end}</td>
-                          <td>{item.requested_end}</td>
-                          <td><span className={statusClass(item.status)}>{label(item.status)}</span></td>
+                          <td>
+                            {item.requested_end}
+                            {item.extra_hours ? <small className="staff-muted"> (+{item.extra_hours} h)</small> : null}
+                          </td>
+                          <td>{item.requested_at ?? '—'}</td>
+                          <td>
+                            <span className={statusClass(item.status)}>{label(item.status)}</span>
+                            {item.too_late && <small className="staff-muted"> · too late</small>}
+                          </td>
                           <td>
                             <div className="staff-button-row">
                               {['approved', 'rejected'].map((decision) => (
@@ -723,7 +746,7 @@ export default function StaffDashboard({ token, user }) {
                                   key={decision}
                                   className="staff-mini-button"
                                   type="button"
-                                  disabled={busy || item.status !== 'pending'}
+                                  disabled={busy || item.status !== 'pending' || (decision === 'approved' && item.too_late)}
                                   onClick={() => decideExtension(item, decision)}
                                 >
                                   {decision === 'approved' ? 'Approve' : 'Reject'}
@@ -734,7 +757,7 @@ export default function StaffDashboard({ token, user }) {
                         </tr>
                       ))
                     ) : (
-                      <tr><td colSpan={7}>No extension requests.</td></tr>
+                      <tr><td colSpan={8}>No extension requests yet.</td></tr>
                     )}
                   </tbody>
                 </table>

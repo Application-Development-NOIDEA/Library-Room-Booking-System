@@ -4,26 +4,26 @@ namespace App\Http\Controllers;
 
 use App\Models\Booking;
 use App\Models\BookingExtension;
-use App\Models\Room;
 use App\Models\WaitingList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 
 /**
- * Request Extension (frontend: My Bookings).
+ * Request Extension (frontend: My Bookings). Staff approve it (frontend: staff Extensions tab).
  *
  *   POST /api/bookings/{booking}/extend   { hours: 1 | 2 }
  *
- * The extra time is given straight away when:
- *  - the same room is free for that time,
- *  - nobody on the waiting list wants that room type at that time
- *    (people in the queue come first), and
- *  - the booking still ends before the library closes.
- * Students can only ask in the last 15 minutes of their booking.
- * Otherwise the request is refused with the reason. Every request is
- * saved in booking_extensions (approved or rejected).
+ * A student can ask in the last 15 minutes of their booking, as long as it
+ * still ends before the library closes. The request is then checked against
+ * priority, and refused straight away (no need to bother staff) when:
+ *  - someone has booked the same room for that time,
+ *  - students on the waiting list want that room type at that time
+ *    (people in the queue come first), or
+ *  - the student has another booking at that time.
+ * Otherwise it waits as "pending" until staff approve or reject it
+ * (StaffDeskController::decideExtension), and the student is notified.
+ * Every request is saved in booking_extensions.
  */
 class BookingExtensionController extends Controller
 {
@@ -58,7 +58,11 @@ class BookingExtensionController extends Controller
         $opensAt = $booking->end_at->copy()->subMinutes(self::REQUEST_WINDOW_MINUTES);
         if ($now->lessThan($opensAt)) {
             return $this->fail('You can request an extension in the last '.self::REQUEST_WINDOW_MINUTES
-                .' minutes of your booking (from '.$this->time($opensAt).').');
+                .' minutes of your booking (from '.self::time($opensAt).').');
+        }
+
+        if (BookingExtension::where('booking_id', $booking->id)->where('status', BookingExtension::STATUS_PENDING)->exists()) {
+            return $this->fail('You have already asked for more time. The library staff will reply soon.', 409);
         }
 
         $oldEnd = $booking->end_at->copy();
@@ -70,68 +74,70 @@ class BookingExtensionController extends Controller
                 .', so this booking can only be extended until then.');
         }
 
-        // Check and extend inside one transaction, locking the room so two
-        // students can't take the same extra hour at the same moment.
-        [$status, $message] = DB::transaction(function () use ($booking, $oldEnd, $newEnd) {
-            $room = Room::whereKey($booking->room_id)->lockForUpdate()->first();
-
-            $clash = Booking::active()
-                ->where('room_id', $booking->room_id)
-                ->whereKeyNot($booking->id)
-                ->overlapping($oldEnd, $newEnd)
-                ->orderBy('start_at')
-                ->first();
-            if ($clash) {
-                return [BookingExtension::STATUS_REJECTED,
-                    "Someone has booked {$room?->room_name} from {$this->time($clash->start_at)}, so it can't be extended."];
-            }
-
-            $queueWaiting = WaitingList::active()
-                ->where('room_type', $room?->room_type)
-                ->where(fn ($q) => $q->whereNull('room_id')->orWhere('room_id', $booking->room_id))
-                ->where('wanted_start', '<', $newEnd)
-                ->where('wanted_end', '>', $oldEnd)
-                ->exists();
-            if ($queueWaiting) {
-                return [BookingExtension::STATUS_REJECTED,
-                    'Other students are on the waiting list for this time, so the room goes to them first.'];
-            }
-
-            $ownClash = Booking::active()
-                ->where('user_id', $booking->user_id)
-                ->whereKeyNot($booking->id)
-                ->overlapping($oldEnd, $newEnd)
-                ->exists();
-            if ($ownClash) {
-                return [BookingExtension::STATUS_REJECTED, 'You have another booking at that time.'];
-            }
-
-            $booking->end_at = $newEnd;
-            $booking->save();
-
-            return [BookingExtension::STATUS_APPROVED,
-                "Extended! Your booking now ends at {$this->time($newEnd)}."];
-        });
+        // Priority first: if the time is already taken or wanted, refuse now.
+        $blocker = self::blocker($booking, $oldEnd, $newEnd);
 
         $extension = BookingExtension::create([
             'booking_id' => $booking->id,
             'requested_end_at' => $newEnd,
-            'status' => $status,
+            'status' => $blocker ? BookingExtension::STATUS_REJECTED : BookingExtension::STATUS_PENDING,
             'requested_at' => $now,
         ]);
 
         return response()->json([
-            'message' => $message,
+            'message' => $blocker
+                ?? 'Request sent! The library staff will approve or reject it soon, and you will get a notification. Until then, your booking still ends at '.self::time($oldEnd).'.',
             'extension' => [
                 'id' => $extension->id,
-                'status' => $status,
-                'requested_end_time' => $this->time($newEnd, 'H:i'),
+                'status' => $extension->status,
+                'requested_end_time' => self::time($newEnd, 'H:i'),
             ],
             'booking' => BookingController::payload($booking->fresh('room')),
-        ], $status === BookingExtension::STATUS_APPROVED ? 200 : 409);
+        ], $blocker ? 409 : 202);
     }
 
-    private function time(Carbon $time, string $format = 'g:i A'): string
+    /**
+     * Why this booking can NOT run on from $from to $to, or null if it can.
+     * Used when the student asks, and again when staff approve.
+     */
+    public static function blocker(Booking $booking, Carbon $from, Carbon $to): ?string
+    {
+        $booking->loadMissing('room');
+        $room = $booking->room;
+
+        $clash = Booking::active()
+            ->where('room_id', $booking->room_id)
+            ->whereKeyNot($booking->id)
+            ->overlapping($from, $to)
+            ->orderBy('start_at')
+            ->first();
+        if ($clash) {
+            return "Someone has booked {$room?->room_name} from ".self::time($clash->start_at).", so it can't be extended.";
+        }
+
+        $queueWaiting = WaitingList::active()
+            ->where('room_type', $room?->room_type)
+            ->where(fn ($q) => $q->whereNull('room_id')->orWhere('room_id', $booking->room_id))
+            ->where('wanted_start', '<', $to)
+            ->where('wanted_end', '>', $from)
+            ->exists();
+        if ($queueWaiting) {
+            return 'Other students are on the waiting list for this time, so the room goes to them first.';
+        }
+
+        $ownClash = Booking::active()
+            ->where('user_id', $booking->user_id)
+            ->whereKeyNot($booking->id)
+            ->overlapping($from, $to)
+            ->exists();
+        if ($ownClash) {
+            return 'You have another booking at that time.';
+        }
+
+        return null;
+    }
+
+    public static function time(Carbon $time, string $format = 'g:i A'): string
     {
         return $time->copy()->setTimezone(self::TZ)->format($format);
     }
