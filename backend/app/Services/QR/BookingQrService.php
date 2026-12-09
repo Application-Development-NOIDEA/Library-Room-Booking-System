@@ -104,7 +104,7 @@ class BookingQrService
     {
         $now ??= Carbon::now();
 
-        return DB::transaction(function () use ($booking, $staff, $now) {
+        $error = DB::transaction(function () use ($booking, $staff, $now) {
             $b = Booking::whereKey($booking->id)->lockForUpdate()->first();
 
             if ($b->status !== Booking::STATUS_CHECKED_IN) {
@@ -122,6 +122,13 @@ class BookingQrService
 
             return null;
         });
+
+        // Left early: the rest of the slot goes to the next student on the waiting list.
+        if ($error === null && $booking->end_at->greaterThan($now)) {
+            app(WaitingListService::class)->offerFreeRooms();
+        }
+
+        return $error;
     }
 
     public function times(Booking $booking): array

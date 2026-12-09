@@ -256,6 +256,18 @@ class StaffDeskController extends Controller
             'staff_id' => $request->user()->id,
         ]);
 
+        $booking->loadMissing('room');
+        \App\Models\UserNotification::create([
+            'user_id' => $booking->user_id,
+            'message_type' => 'booking_no_show',
+            'message' => "Library staff marked your booking for {$booking->room?->room_name} as a no-show, so the room was released.",
+            'delivered_at' => now(),
+            'status' => 'sent',
+        ]);
+
+        // The freed room goes to the next student on the waiting list.
+        app(WaitingListService::class)->offerFreeRooms();
+
         return response()->json(['booking' => $this->row($booking->fresh(['room', 'user']))]);
     }
 
@@ -344,6 +356,11 @@ class StaffDeskController extends Controller
 
         $room->status = $data['status'];
         $room->save();
+
+        // A room back in use can serve students waiting for that room type.
+        if ($data['status'] === 'active') {
+            app(WaitingListService::class)->offerFreeRooms();
+        }
 
         // Existing bookings are left alone; staff are told how many students to contact.
         $affected = $data['status'] === 'maintenance'

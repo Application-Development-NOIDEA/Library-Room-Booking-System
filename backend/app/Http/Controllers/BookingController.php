@@ -23,7 +23,7 @@ class BookingController extends Controller
     public const CLOSE_HOUR = 22;
 
     private const MAX_DAYS_AHEAD = 6; // one week: today + the next 6 days
-    private const MAX_UPCOMING_PER_STUDENT = 3;
+    public const MAX_UPCOMING_PER_STUDENT = 3;
 
     /** Carrels use fixed 4-hour blocks; every other bookable type uses hourly slots of 1 or 2 hours. */
     private const CARREL_BLOCKS = [8, 12, 16];
