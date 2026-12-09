@@ -21,6 +21,8 @@ class NotificationMailer
         'booking_added_by_staff' => ['title' => 'Staff booked a room for you', 'button' => 'See my bookings', 'urgent' => false],
         'booking_changed_by_staff' => ['title' => 'Your booking was changed', 'button' => 'See my bookings', 'urgent' => false],
         'booking_cancelled_by_staff' => ['title' => 'Your booking was cancelled', 'button' => 'Book again', 'urgent' => true],
+        'extension_approved' => ['title' => 'Your extension was approved', 'button' => 'See my bookings', 'urgent' => true],
+        'extension_rejected' => ['title' => 'Your extension was not approved', 'button' => 'See my bookings', 'urgent' => true],
         'waiting_list_offer' => [
             'title' => 'A room is free for you',
             'button' => 'Accept the room',

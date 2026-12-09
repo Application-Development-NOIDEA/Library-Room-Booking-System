@@ -319,6 +319,7 @@ class BookingController extends Controller
             'can_cancel' => in_array($booking->status, ['held', 'confirmed'], true) && $start->greaterThan($now),
             'extend_from' => $extendable ? $end->copy()->subMinutes(BookingExtensionController::REQUEST_WINDOW_MINUTES)->format('H:i') : null,
             'can_extend' => $extendable && $now->greaterThanOrEqualTo($end->copy()->subMinutes(BookingExtensionController::REQUEST_WINDOW_MINUTES)),
+            'extension_pending' => $extendable && \App\Models\BookingExtension::where('booking_id', $booking->id)->where('status', 'pending')->exists(),
         ];
     }
 }

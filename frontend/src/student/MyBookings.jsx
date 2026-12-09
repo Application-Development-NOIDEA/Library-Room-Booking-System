@@ -95,6 +95,7 @@ function toCard(booking) {
     tab: TAB_NAMES[booking.tab] ?? "Upcoming",
     canCancel: booking.can_cancel,
     extendFrom: booking.extend_from, // null when it can't be extended at all
+    extensionPending: booking.extension_pending, // asked, waiting for staff
     endTime: booking.end_time,
     endAt: booking.end_at,
   };
@@ -318,7 +319,16 @@ export default function MyBookings() {
                   </button>
 
                   {booking.extendFrom &&
-                    (inExtensionWindow(booking, now) ? (
+                    (booking.extensionPending ? (
+                      <button
+                        type="button"
+                        className="booking-button secondary"
+                        disabled
+                        title="The library staff are looking at your request"
+                      >
+                        Waiting for staff…
+                      </button>
+                    ) : inExtensionWindow(booking, now) ? (
                       <button
                         type="button"
                         className="booking-button secondary"
@@ -412,8 +422,8 @@ export default function MyBookings() {
 
               <div className="extension-form">
                 <p>
-                  Currently {dialog.booking.time}. You get up to 2 more hours straight away if the room is free
-                  and nobody on the waiting list needs it.
+                  Currently {dialog.booking.time}. Ask for up to 2 more hours. If the room is free and nobody on the waiting
+                  list needs it, the library staff will approve it and you'll get a notification.
                 </p>
                 <div className="extension-options" role="radiogroup" aria-label="How much longer?">
                   {EXTENSION_HOURS.map((hours) => (
@@ -469,7 +479,7 @@ export default function MyBookings() {
                   disabled={extending}
                   onClick={() => submitExtension(dialog.booking)}
                 >
-                  {extending ? "Checking..." : "Request Extension"}
+                  {extending ? "Sending..." : "Send Request"}
                 </button>
               )}
             </div>
