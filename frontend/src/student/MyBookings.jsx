@@ -343,7 +343,7 @@ export default function MyBookings() {
                 <p className="booking-stage-note">{bookingStatusHelp(booking)}</p>
               )}
 
-              {booking.tab === "Upcoming" && (
+              {(booking.tab === "Upcoming" || booking.statusCode === "checked_in") && (
                 <div className="booking-actions">
                   <button
                     type="button"
