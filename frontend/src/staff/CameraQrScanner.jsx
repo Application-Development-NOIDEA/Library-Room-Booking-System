@@ -1,48 +1,116 @@
 import { useEffect, useRef, useState } from 'react';
+import jsQR from 'jsqr';
 
-// Browser-native QR scanning. Supported browsers only; a USB QR scanner or
-// manual ID + matric verification remains available as a fallback.
+// Camera QR scanning that works in every browser (Chrome on Windows included):
+// each video frame is drawn on a canvas and decoded with jsQR.
 export default function CameraQrScanner({ onCode }) {
   const video = useRef(null);
   const [active, setActive] = useState(false);
   const [error, setError] = useState('');
 
+  // Always call the latest callback without restarting the camera on every render
+  const handler = useRef(onCode);
   useEffect(() => {
-    if (!active) return;
-    let cancelled = false, stream, frame, detector;
+    handler.current = onCode;
+  }, [onCode]);
+
+  useEffect(() => {
+    if (!active) return undefined;
+
+    let cancelled = false;
+    let stream;
+    let frame;
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+
     async function start() {
       try {
-        if (!('BarcodeDetector' in window)) throw new Error('QR camera scanning is not supported in this browser. Use Chrome or a USB QR scanner.');
-        detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-        if (cancelled) { stream.getTracks().forEach(t=>t.stop()); return; }
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('This browser cannot open the camera. Use Chrome or Edge on localhost or HTTPS.');
+        }
+
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+
         video.current.srcObject = stream;
         await video.current.play();
-        async function scan() {
-          if (cancelled) return;
-          try {
-            if (video.current?.readyState >= 2) {
-              const found = await detector.detect(video.current);
-              if (found[0]?.rawValue) { onCode(found[0].rawValue); setActive(false); return; }
-            }
-          } catch { /* No code detected or one frame was unavailable. */ }
-          frame = requestAnimationFrame(scan);
-        }
-        frame = requestAnimationFrame(scan);
-      } catch (err) { if (!cancelled) { setError(err.message); setActive(false); } }
-    }
-    start();
-    return () => {
-      cancelled=true;
-      if (frame) cancelAnimationFrame(frame);
-      if (stream) stream.getTracks().forEach(t=>t.stop());
-      if (video.current) video.current.srcObject=null;
-    };
-  }, [active, onCode]);
 
-  return <div className="staff-camera">
-    <button className="staff-secondary" type="button" onClick={() => {setError('');setActive(a=>!a)}}>{active?'Stop Camera':'Scan QR with Camera'}</button>
-    {active && <video ref={video} muted playsInline className="staff-camera-video" aria-label="Camera preview for scanning QR codes" />}
-    {error && <p className="staff-muted" role="alert">{error}</p>}
-  </div>;
+        const scan = () => {
+          if (cancelled) return;
+
+          const el = video.current;
+          if (el && el.readyState >= 2 && el.videoWidth) {
+            // Shrink big frames: faster, and still sharp enough for a QR code
+            const scale = Math.min(1, 640 / el.videoWidth);
+            canvas.width = Math.floor(el.videoWidth * scale);
+            canvas.height = Math.floor(el.videoHeight * scale);
+            context.drawImage(el, 0, 0, canvas.width, canvas.height);
+
+            const image = context.getImageData(0, 0, canvas.width, canvas.height);
+            const result = jsQR(image.data, image.width, image.height);
+
+            if (result?.data) {
+              handler.current(result.data);
+              setActive(false);
+              return;
+            }
+          }
+          frame = requestAnimationFrame(scan);
+        };
+
+        frame = requestAnimationFrame(scan);
+      } catch (err) {
+        if (!cancelled) {
+          const messages = {
+            NotAllowedError: 'Camera permission is blocked. Click the lock icon in the address bar, allow the camera, then reload the page.',
+            NotFoundError: 'No camera was found on this device.',
+            NotReadableError: 'The camera is being used by another app or tab. Close it (Zoom, Teams, Camera app) and try again.',
+            OverconstrainedError: 'This camera does not support the requested settings.',
+            SecurityError: 'The camera only works on localhost or HTTPS.',
+          };
+          setError(messages[err.name] ?? err.message);
+          setActive(false);
+        }
+      }
+    }
+
+    start();
+
+    return () => {
+      cancelled = true;
+      if (frame) cancelAnimationFrame(frame);
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      if (video.current) video.current.srcObject = null;
+    };
+  }, [active]);
+
+  return (
+    <div className="staff-camera">
+      <button
+        className="staff-secondary"
+        type="button"
+        onClick={() => {
+          setError('');
+          setActive((a) => !a);
+        }}
+      >
+        {active ? 'Stop Camera' : 'Scan QR with Camera'}
+      </button>
+
+      {active && (
+        <video
+          ref={video}
+          muted
+          playsInline
+          className="staff-camera-video"
+          aria-label="Camera preview for scanning QR codes"
+        />
+      )}
+
+      {error && <p className="staff-muted" role="alert">{error}</p>}
+    </div>
+  );
 }
