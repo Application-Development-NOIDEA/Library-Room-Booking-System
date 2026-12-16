@@ -538,3 +538,40 @@
   color: #8a1f17;
   font-size: 13px;
 }
+
+
+/* KAN-36: readable, state-specific guidance below each reservation */
+.my-bookings .booking-checkin-window,
+.my-bookings .booking-stage-note {
+  margin: 14px 0 0;
+  padding: 11px 13px;
+  border: 1px solid #e8dee2;
+  border-radius: 10px;
+  background: #faf7f9;
+  color: #51434d;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.my-bookings .booking-checkin-window {
+  border-color: #e9d8b2;
+  background: #faf5e9;
+  color: #604c2a;
+}
+.my-bookings .booking-stage-note { margin-top: 8px; }
+.my-bookings .booking-status.checked-in {
+  background: #e8f5ed;
+  color: #185c37;
+}
+.my-bookings .booking-status.checked-out,
+.my-bookings .booking-status.session-ended {
+  background: #edf1f6;
+  color: #405168;
+}
+.my-bookings .booking-status.no-show {
+  background: #fff1e7;
+  color: #9b3f12;
+}
+.my-bookings .booking-status.held {
+  background: #faf5e9;
+  color: #755922;
+}

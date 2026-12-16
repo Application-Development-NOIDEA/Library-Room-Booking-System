@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import "./MyBookings.css";
 import BookingQr from "./BookingQr";
+import BookingCheckInGuide from "./BookingCheckInGuide";
 import { useAuth } from "../auth/AuthContext";
 import { USE_MOCK_AUTH } from "../auth/authService";
 import {
@@ -73,7 +74,7 @@ const STATUS_LABELS = {
   held: "Held",
   confirmed: "Confirmed",
   checked_in: "Checked in",
-  checked_out: "Completed",
+  checked_out: "Checked out",
   cancelled: "Cancelled",
   no_show: "No show",
 };
@@ -83,7 +84,7 @@ const TAB_NAMES = { upcoming: "Upcoming", completed: "Completed", cancelled: "Ca
 /** Turns a booking from the API into the shape the cards below use. */
 function toCard(booking) {
   const status =
-    booking.tab === "completed" && booking.status === "confirmed" ? "Completed" : STATUS_LABELS[booking.status] ?? booking.status;
+    booking.tab === "completed" && booking.status === "confirmed" ? "Session ended" : STATUS_LABELS[booking.status] ?? booking.status;
   return {
     id: booking.reference,
     apiId: booking.id,
@@ -92,6 +93,8 @@ function toCard(booking) {
     date: formatBookingDate(booking.date),
     time: formatTimeRange(booking.start_time, booking.end_time),
     status,
+    statusCode: booking.status,
+    startAt: booking.start_at,
     tab: TAB_NAMES[booking.tab] ?? "Upcoming",
     canCancel: booking.can_cancel,
     extendFrom: booking.extend_from, // null when it can't be extended at all
@@ -99,6 +102,38 @@ function toCard(booking) {
     endTime: booking.end_time,
     endAt: booking.end_at,
   };
+}
+
+function checkInWindow(booking) {
+  if (!booking.startAt) return null;
+  const start = Date.parse(booking.startAt);
+  if (!Number.isFinite(start)) return null;
+  const time = (offset) => new Date(start + offset * 60000).toLocaleTimeString("en-MY", {
+    hour: "numeric", minute: "2-digit", timeZone: "Asia/Kuala_Lumpur",
+  });
+  return time(-15) + " – " + time(15);
+}
+
+function bookingStatusHelp(booking) {
+  if (booking.tab === "Completed" && booking.statusCode === "confirmed") {
+    return "This booking's time has passed. Check with library staff if your check-in was not recorded.";
+  }
+  switch (booking.statusCode) {
+    case "confirmed":
+      return "Ready for check-in. Show your QR to library staff within the allowed check-in window.";
+    case "checked_in":
+      return "You're checked in. Show the same QR to staff when leaving to complete check-out.";
+    case "checked_out":
+      return "Checked out successfully. Your QR can no longer be used.";
+    case "no_show":
+      return "No-show: the check-in window passed and the room was released.";
+    case "cancelled":
+      return "Cancelled: this reservation is no longer active and the QR cannot be used.";
+    case "held":
+      return "Room temporarily held. Follow the waiting-list offer instructions to confirm it.";
+    default:
+      return "";
+  }
 }
 
 export default function MyBookings() {
@@ -214,14 +249,7 @@ export default function MyBookings() {
         {USE_MOCK_AUTH && <span className="booking-preview-label">Sample data</span>}
       </div>
 
-      <div className="booking-guidance">
-        <span className="guidance-mark" aria-hidden="true">i</span>
-        <p>
-          Show your booking QR code at the library counter to check in, and show it again when you leave
-          to check out. If you don't check in within 15 minutes of the start time, the QR expires and the
-          booking is cancelled.
-        </p>
-      </div>
+      <BookingCheckInGuide />
 
       <div className="booking-filters" aria-label="Filter bookings">
         {["Upcoming", "Completed", "Cancelled"].map((tab) => {
@@ -282,7 +310,7 @@ export default function MyBookings() {
                 </span>
 
                 <span
-                  className={`booking-status ${booking.status.toLowerCase()}`}
+                  className={`booking-status ${booking.status.toLowerCase().replace(/\s+/g, "-")}`}
                 >
                   <span aria-hidden="true">●</span>
                   {booking.status}
@@ -306,7 +334,16 @@ export default function MyBookings() {
                 </div>
               </dl>
 
-              {booking.tab === "Upcoming" && (
+              {booking.tab === "Upcoming" && checkInWindow(booking) && booking.statusCode === "confirmed" && (
+                <p className="booking-checkin-window">
+                  <strong>Counter check-in:</strong> {checkInWindow(booking)} (Malaysia time)
+                </p>
+              )}
+              {bookingStatusHelp(booking) && (
+                <p className="booking-stage-note">{bookingStatusHelp(booking)}</p>
+              )}
+
+              {(booking.tab === "Upcoming" || booking.statusCode === "checked_in") && (
                 <div className="booking-actions">
                   <button
                     type="button"
@@ -404,8 +441,8 @@ export default function MyBookings() {
 
             {dialog.type === "cancel" ? (
               <p>
-                The room will be released so other students can book it.
-                This can't be undone.
+                Cancelling before the booking starts releases the room for another student.
+                You cannot undo this. Once the booking has started, online cancellation is unavailable.
               </p>
            
 ) : dialog.type === "qr" ? (

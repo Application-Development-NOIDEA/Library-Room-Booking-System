@@ -42,8 +42,8 @@ function stageOf(booking, now) {
   const checkInEnds = new Date(start.getTime() + CHECK_IN_MINUTES * 60000);
 
   if (booking.status === "held") return "offer";
-  if (now >= end) return "ended";
   if (booking.status === "checked_in") return "in-use";
+  if (now >= end) return "ended";
   if (now < start) return "upcoming";
   if (now < checkInEnds) return "check-in";
   return "late";
@@ -91,7 +91,7 @@ export default function NextBookingCard({ booking, token, onChanged, onNavigate 
       label: "Starts in",
       big: countdown(start - now),
       progress: null,
-      hint: `Check in at the counter between ${clock(start)} and ${clock(new Date(start.getTime() + CHECK_IN_MINUTES * 60000))}.`,
+      hint: `Staff scan your QR at the counter. Check-in opens ${clock(new Date(start.getTime() - CHECK_IN_MINUTES * 60000))} and closes ${clock(new Date(start.getTime() + CHECK_IN_MINUTES * 60000))}.`,
     };
   } else if (stage === "check-in") {
     const left = start.getTime() + CHECK_IN_MINUTES * 60000 - now.getTime();
@@ -104,12 +104,14 @@ export default function NextBookingCard({ booking, token, onChanged, onNavigate 
     };
   } else if (stage === "in-use") {
     view = {
-      label: "Time left",
-      big: countdown(end - now),
+      label: now >= end ? "Time to check out" : "Time left",
+      big: now >= end ? "Please check out" : countdown(end - now),
       progress: (end - now) / (end - start),
-      hint: canExtend
-        ? "Need more time? You can extend now if nobody has booked the next slot."
-        : `You can ask for more time from ${clock(extendOpensAt)}.`,
+      hint: now >= end
+        ? "Your reserved slot has ended. Show your booking QR to library staff at the counter to check out."
+        : canExtend
+          ? "Need more time? Request an extension now; staff will check reservations and waiting-list priority."
+          : `You can ask for more time from ${clock(extendOpensAt)}.`,
     };
   } else if (stage === "offer") {
     view = {
@@ -125,7 +127,7 @@ export default function NextBookingCard({ booking, token, onChanged, onNavigate 
       big: "—",
       progress: 0,
       tone: "urgent",
-      hint: "Go to the counter now. If staff haven't released the room yet, they can still check you in.",
+      hint: "Your QR check-in window has closed. The room may be released as a no-show. Contact library staff to confirm your booking status.",
     };
   } else {
     view = { label: "Ended", big: "Done", progress: 0, hint: "This booking has ended." };

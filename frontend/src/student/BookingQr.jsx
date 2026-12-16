@@ -56,9 +56,13 @@ function describe(status, now) {
         tone: "expired",
         title: "QR code expired",
         text:
-          status.status === "no_show" || status.status === "confirmed"
-            ? "You did not check in within 15 minutes of the start time, so this booking was cancelled and the room was released."
-            : "This booking is no longer active, so the QR code does not work.",
+          status.status === "no_show"
+            ? "You missed the check-in deadline. Your booking was marked no-show and the room released."
+            : status.status === "confirmed"
+              ? "The check-in window has closed and this QR has expired. The room may be released as a no-show; please contact library staff if you need help."
+              : status.status === "cancelled"
+                ? "This reservation was cancelled. The QR code cannot be used."
+                : "This booking is no longer active, so the QR code does not work.",
         hideQr: true,
       };
   }
@@ -141,7 +145,13 @@ export default function BookingQr({ token, bookingId, reference, size = 220, onS
   return (
     <div className="bqr">
       {!view?.hideQr && (
-        <div className="bqr-code">
+        <p className="bqr-instruction" id="booking-qr-instruction">
+          <strong>Show this QR to library staff at the counter.</strong>
+          Staff scan it to check you in, and scan it again when you check out.
+        </p>
+      )}
+      {!view?.hideQr && (
+        <div className="bqr-code" aria-describedby="booking-qr-instruction">
           <QRCodeSVG value={qr.value} size={size} level="M" marginSize={4} />
         </div>
       )}
@@ -160,7 +170,7 @@ export default function BookingQr({ token, bookingId, reference, size = 220, onS
       )}
 
       {!view?.hideQr && (
-        <small className="bqr-note">Keep this QR private. Opening it again makes the old code stop working.</small>
+        <small className="bqr-note">Keep your QR private. Opening this QR again replaces the previous code.</small>
       )}
     </div>
   );
