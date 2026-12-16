@@ -77,3 +77,18 @@
 @media (prefers-reduced-motion: reduce) {
   .bqr-status.urgent .bqr-dot { animation: none; }
 }
+
+/* KAN-36: students should know that staff—not the student—scan the QR */
+.bqr-instruction {
+  margin: 0;
+  max-width: 360px;
+  padding: 12px 14px;
+  border: 1px solid #e6d9dd;
+  border-radius: 10px;
+  background: #f9f3f5;
+  color: #5f3144;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+.bqr-instruction strong { display: block; margin-bottom: 3px; }
