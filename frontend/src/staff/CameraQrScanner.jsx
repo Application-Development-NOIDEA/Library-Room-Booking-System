@@ -1,117 +1,89 @@
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 
-/** Ignore the same code seen again within this long (the student is still holding it up). */
-const SAME_CODE_PAUSE_MS = 4000;
-
-/**
- * Camera QR scanning for the check-in desk.
- * Uses the browser's built-in BarcodeDetector where there is one (Chrome, Edge,
- * Android) and the jsQR decoder everywhere else (Safari, Firefox), so any laptop
- * or phone camera works. A USB QR scanner, or typing the reference, still works too.
- *
- * The camera stays on between students: each new code is passed to onCode once.
- */
+// Camera QR scanning that works in every browser (Chrome on Windows included):
+// each video frame is drawn on a canvas and decoded with jsQR.
 export default function CameraQrScanner({ onCode }) {
   const video = useRef(null);
-  const canvas = useRef(null);
-  const onCodeRef = useRef(onCode);
   const [active, setActive] = useState(false);
   const [error, setError] = useState('');
 
+  // Always call the latest callback without restarting the camera on every render
+  const handler = useRef(onCode);
   useEffect(() => {
-    onCodeRef.current = onCode;
+    handler.current = onCode;
   }, [onCode]);
 
   useEffect(() => {
     if (!active) return undefined;
+
     let cancelled = false;
     let stream;
     let frame;
-    let detector = null;
-    let last = { value: '', at: 0 };
-    const videoEl = video.current;
-
-    function decode() {
-      const v = videoEl;
-      if (detector) {
-        return detector.detect(v).then((found) => found[0]?.rawValue || '');
-      }
-      const c = canvas.current;
-      const w = v.videoWidth;
-      const h = v.videoHeight;
-      if (!w || !h) return Promise.resolve('');
-      // Scale large frames down: jsQR is fast enough at ~640px wide
-      const scale = Math.min(1, 640 / w);
-      c.width = Math.round(w * scale);
-      c.height = Math.round(h * scale);
-      const ctx = c.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(v, 0, 0, c.width, c.height);
-      const image = ctx.getImageData(0, 0, c.width, c.height);
-      const code = jsQR(image.data, image.width, image.height, { inversionAttempts: 'dontInvert' });
-      return Promise.resolve(code?.data || '');
-    }
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
 
     async function start() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('This browser cannot open the camera. Use a USB QR scanner or type the booking reference.');
+          throw new Error('This browser cannot open the camera. Use Chrome or Edge on localhost or HTTPS.');
         }
-        if ('BarcodeDetector' in window) {
-          try {
-            const formats = await window.BarcodeDetector.getSupportedFormats?.();
-            if (!formats || formats.includes('qr_code')) detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-          } catch {
-            detector = null; // fall back to jsQR
-          }
-        }
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
         if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+          stream.getTracks().forEach((track) => track.stop());
           return;
         }
-        videoEl.srcObject = stream;
-        await videoEl.play();
 
-        const scan = async () => {
+        video.current.srcObject = stream;
+        await video.current.play();
+
+        const scan = () => {
           if (cancelled) return;
-          try {
-            if (videoEl.readyState >= 2) {
-              const value = (await decode()).trim();
-              const now = Date.now();
-              if (value && (value !== last.value || now - last.at > SAME_CODE_PAUSE_MS)) {
-                last = { value, at: now };
-                onCodeRef.current(value);
-              } else if (value) {
-                last.at = now;
-              }
+
+          const el = video.current;
+          if (el && el.readyState >= 2 && el.videoWidth) {
+            // Shrink big frames: faster, and still sharp enough for a QR code
+            const scale = Math.min(1, 640 / el.videoWidth);
+            canvas.width = Math.floor(el.videoWidth * scale);
+            canvas.height = Math.floor(el.videoHeight * scale);
+            context.drawImage(el, 0, 0, canvas.width, canvas.height);
+
+            const image = context.getImageData(0, 0, canvas.width, canvas.height);
+            const result = jsQR(image.data, image.width, image.height);
+
+            if (result?.data) {
+              handler.current(result.data);
+              setActive(false);
+              return;
             }
-          } catch {
-            /* No code in this frame, or the frame was unavailable. */
           }
           frame = requestAnimationFrame(scan);
         };
+
         frame = requestAnimationFrame(scan);
       } catch (err) {
         if (!cancelled) {
-          setError(
-            err?.name === 'NotAllowedError'
-              ? 'Camera permission was refused. Allow the camera for this site and try again.'
-              : err?.name === 'NotFoundError'
-                ? 'No camera was found on this device.'
-                : err.message
-          );
+          const messages = {
+            NotAllowedError: 'Camera permission is blocked. Click the lock icon in the address bar, allow the camera, then reload the page.',
+            NotFoundError: 'No camera was found on this device.',
+            NotReadableError: 'The camera is being used by another app or tab. Close it (Zoom, Teams, Camera app) and try again.',
+            OverconstrainedError: 'This camera does not support the requested settings.',
+            SecurityError: 'The camera only works on localhost or HTTPS.',
+          };
+          setError(messages[err.name] ?? err.message);
           setActive(false);
         }
       }
     }
 
     start();
+
     return () => {
       cancelled = true;
       if (frame) cancelAnimationFrame(frame);
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-      if (videoEl) videoEl.srcObject = null;
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      if (video.current) video.current.srcObject = null;
     };
   }, [active]);
 
@@ -127,22 +99,18 @@ export default function CameraQrScanner({ onCode }) {
       >
         {active ? 'Stop Camera' : 'Scan QR with Camera'}
       </button>
-      <video
-        ref={video}
-        muted
-        playsInline
-        // The CSS gives this video display:block, which beats the hidden attribute, so hide it inline
-        style={{ display: active ? 'block' : 'none' }}
-        className="staff-camera-video"
-        aria-label="Camera preview for scanning QR codes"
-      />
-      <canvas ref={canvas} hidden />
-      {active && <p className="staff-muted">Hold the student&apos;s QR code up to the camera. The camera stays on for the next student.</p>}
-      {error && (
-        <p className="staff-muted" role="alert">
-          {error}
-        </p>
+
+      {active && (
+        <video
+          ref={video}
+          muted
+          playsInline
+          className="staff-camera-video"
+          aria-label="Camera preview for scanning QR codes"
+        />
       )}
+
+      {error && <p className="staff-muted" role="alert">{error}</p>}
     </div>
   );
 }

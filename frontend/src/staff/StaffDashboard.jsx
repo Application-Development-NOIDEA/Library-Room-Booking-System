@@ -148,12 +148,19 @@ export default function StaffDashboard({ token, user }) {
   const [summary, setSummary] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [now, setNow] = useState(new Date());
+<<<<<<< HEAD
+
+  // Keep the greeting / date fresh without a reload
+  useEffect(() => {
+    const clock = window.setInterval(() => setNow(new Date()), 60 * 1000);
+=======
   const pendingExtensions = data.extensions.filter((x) => x.status === 'pending').length;
 
   // Keep the greeting / date fresh without a reload
   useEffect(() => {
     // Every 15 s, so the desk buttons switch on/off right when check-in opens or closes
     const clock = window.setInterval(() => setNow(new Date()), 15 * 1000);
+>>>>>>> 0a4c5b69e70ffa70165d798b504859c4d6700094
     return () => window.clearInterval(clock);
   }, []);
 
@@ -372,9 +379,12 @@ export default function StaffDashboard({ token, user }) {
             >
               <span aria-hidden="true">{symbol}</span>
               {name}
+<<<<<<< HEAD
+=======
               {id === 'extensions' && pendingExtensions > 0 && (
                 <em className="staff-nav-badge">{pendingExtensions}</em>
               )}
+>>>>>>> 0a4c5b69e70ffa70165d798b504859c4d6700094
               {id === 'analyzer' && queue.pending_count > 0 && (
                 <em className="staff-nav-badge">{queue.pending_count}</em>
               )}

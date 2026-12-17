@@ -267,6 +267,9 @@ body:has(.staff-app) { margin: 0; background: #f7f3f4; }
 @media (prefers-reduced-motion: reduce) {
   .staff-content { animation: none; }
   .staff-app *, .staff-sidebar { transition: none !important; }
+<<<<<<< HEAD
+}
+=======
 }
 /* QR scan result banner (check-in desk) */
 .staff-scan-result { display: flex; gap: 14px; align-items: flex-start; margin: 4px 0 6px; padding: 14px 16px; border: 1px solid #a7d7b5; border-radius: 12px; background: #eefaf1; color: #14532d; }
@@ -280,3 +283,4 @@ body:has(.staff-app) { margin: 0; background: #f7f3f4; }
 .staff-scan-result.is-error .staff-scan-icon { background: #b3261e; }
 .staff-desk-hint { margin: 10px 0 0 !important; color: var(--muted); font-size: 13px !important; }
 .staff-button-row button:disabled { cursor: not-allowed; }
+>>>>>>> 0a4c5b69e70ffa70165d798b504859c4d6700094
