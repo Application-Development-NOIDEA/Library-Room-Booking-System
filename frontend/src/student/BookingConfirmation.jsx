@@ -1,5 +1,6 @@
 import "./BookingConfirmation.css";
 import { formatBookingDate, formatTimeRange } from "./bookingService";
+import BookingCheckInGuide from "./BookingCheckInGuide";
 
 /**
  * Shown right after a booking is made.
@@ -39,7 +40,7 @@ export default function BookingConfirmation({ booking, onViewBookings, onBookAno
         ✓
       </div>
       <h1>Booking confirmed</h1>
-      <p className="confirm-sub">Your room is reserved. Keep the reference below for check-in.</p>
+      <p className="confirm-sub">Your room is reserved. Open My Bookings to display the QR code for library staff to scan.</p>
 
       <div className="confirm-card">
         {rows.map((row) => (
@@ -50,14 +51,11 @@ export default function BookingConfirmation({ booking, onViewBookings, onBookAno
         ))}
       </div>
 
-      <p className="confirm-note">
-        Check in at the library counter within 15 minutes of the start time, or the booking is released to the waiting
-        list.
-      </p>
+      <BookingCheckInGuide compact />
 
       <div className="confirm-actions">
         <button type="button" className="btn-primary" onClick={onViewBookings}>
-          View My Bookings
+          View My Bookings &amp; QR
         </button>
         <button type="button" className="btn-secondary" onClick={onBookAnother}>
           Book another room

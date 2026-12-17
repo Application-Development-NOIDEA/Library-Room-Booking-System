@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import "./BookRoom.css";
+import BookingCheckInGuide from "./BookingCheckInGuide";
 import { useAuth } from "../auth/AuthContext";
 import { USE_MOCK_AUTH } from "../auth/authService";
 import { createBooking, formatBookingDate, formatTimeRange, getAvailability } from "./bookingService";
 
-const DAYS_AHEAD = 14;
+const DAYS_AHEAD = 7; // one week: today + the next 6 days
 
 /** Today and the next 13 days, as YYYY-MM-DD in the student's local (Malaysian) time. */
 function upcomingDays() {
@@ -233,6 +234,8 @@ export default function BookRoom({ room, onBooked, onBack }) {
             </div>
           )}
 
+          <BookingCheckInGuide compact />
+
           {/* Summary + confirm */}
           <section className={`book-summary ${selected ? "is-ready" : ""}`}>
             <div>
@@ -244,7 +247,7 @@ export default function BookRoom({ room, onBooked, onBack }) {
               ) : (
                 <strong className="muted">Pick a time slot above</strong>
               )}
-              <p>A free room is assigned automatically. Check in within 15 minutes of the start time.</p>
+              <p>A free room is assigned automatically. Visit the counter with your QR between 15 minutes before and 15 minutes after your start time.</p>
             </div>
             <button
               type="button"

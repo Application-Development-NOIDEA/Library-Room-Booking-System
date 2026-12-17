@@ -4,6 +4,7 @@ use App\Models\Booking;
 use App\Models\BookingExtension;
 use App\Models\Room;
 use App\Models\User;
+use App\Models\UserNotification;
 use App\Models\WaitingList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -58,26 +59,83 @@ function extRequest(Booking $booking, int $hours = 1)
     return test()->postJson("/api/bookings/{$booking->id}/extend", ['hours' => $hours]);
 }
 
+function extStaff(): User
+{
+    $user = User::create(['name' => 'Staff', 'email' => uniqid('staff').'@utm.my', 'password' => 'Password123']);
+    $user->role = 'staff';
+    $user->save();
+
+    return $user;
+}
+
+function extDecide(BookingExtension $extension, string $decision, ?string $reason = null)
+{
+    Sanctum::actingAs(extStaff());
+
+    return test()->patchJson("/api/staff/extensions/{$extension->id}/decision", array_filter(['decision' => $decision, 'reason' => $reason]));
+}
+
+function extEnd(Booking $booking): string
+{
+    return $booking->fresh()->end_at->copy()->setTimezone('Asia/Kuala_Lumpur')->format('H:i');
+}
+
+function extQueue(string $from, string $to): void
+{
+    WaitingList::create([
+        'user_id' => extStudent('Ben'.uniqid())->id,
+        'room_type' => 'discussion',
+        'wanted_start' => Carbon::parse("2026-11-16 $from", 'Asia/Kuala_Lumpur')->utc(),
+        'wanted_end' => Carbon::parse("2026-11-16 $to", 'Asia/Kuala_Lumpur')->utc(),
+        'party_size' => 1,
+        'joined_at' => now(),
+        'status' => 'waiting',
+    ]);
+}
+
 test('guests cannot request an extension', function () {
     $booking = extBooking(extStudent('Aina'), '10:00', '12:00');
     extRequest($booking)->assertUnauthorized();
 });
 
-test('a free room is extended straight away', function () {
+test('a request for a free room waits for staff, and staff approval extends it', function () {
     $aina = extStudent('Aina');
     $booking = extBooking($aina, '10:00', '12:00', 'checked_in');
     Sanctum::actingAs($aina);
 
-    extRequest($booking, 2)->assertOk()
-        ->assertJsonPath('extension.status', 'approved')
-        ->assertJsonPath('booking.end_time', '14:00')
-        ->assertJsonPath('message', 'Extended! Your booking now ends at 2:00 PM.');
+    extRequest($booking, 2)->assertStatus(202)
+        ->assertJsonPath('extension.status', 'pending')
+        ->assertJsonPath('extension.requested_end_time', '14:00')
+        ->assertJsonPath('booking.end_time', '12:00')          // not extended yet
+        ->assertJsonPath('booking.extension_pending', true);
+    expect(extEnd($booking))->toBe('12:00');
 
-    expect($booking->fresh()->end_at->copy()->setTimezone('Asia/Kuala_Lumpur')->format('H:i'))->toBe('14:00');
-    expect(BookingExtension::where('status', 'approved')->count())->toBe(1);
+    $extension = BookingExtension::sole();
+    extDecide($extension, 'approved')->assertOk()
+        ->assertJsonPath('message', 'Extension approved. The student has been notified.');
+
+    expect(extEnd($booking))->toBe('14:00');
+    expect($extension->fresh()->status)->toBe('approved');
+
+    $note = UserNotification::where('user_id', $aina->id)->sole();
+    expect($note->message_type)->toBe('extension_approved');
+    expect($note->message)->toBe('Your extension for Discussion Room 1 was approved. Your booking now ends at 2:00 PM.');
 });
 
-test('it is refused when someone has booked the next slot', function () {
+test('staff can reject with a reason, and the booking keeps its time', function () {
+    $aina = extStudent('Aina');
+    $booking = extBooking($aina, '10:00', '12:00');
+    Sanctum::actingAs($aina);
+    extRequest($booking)->assertStatus(202);
+
+    extDecide(BookingExtension::sole(), 'rejected', 'Room is needed for a library event.')->assertOk();
+
+    expect(extEnd($booking))->toBe('12:00');
+    expect(UserNotification::where('user_id', $aina->id)->sole()->message)
+        ->toBe('Your extension request for Discussion Room 1 was not approved. Please finish by 12:00 PM. Reason: Room is needed for a library event.');
+});
+
+test('it is refused straight away when someone has booked the next slot', function () {
     $aina = extStudent('Aina');
     $booking = extBooking($aina, '10:00', '12:00');
     extBooking(extStudent('Ben'), '12:00', '13:00');
@@ -87,26 +145,56 @@ test('it is refused when someone has booked the next slot', function () {
         ->assertJsonPath('extension.status', 'rejected')
         ->assertJsonPath('message', "Someone has booked Discussion Room 1 from 12:00 PM, so it can't be extended.");
 
-    expect($booking->fresh()->end_at->copy()->setTimezone('Asia/Kuala_Lumpur')->format('H:i'))->toBe('12:00');
-    expect(BookingExtension::where('status', 'rejected')->count())->toBe(1);
+    expect(extEnd($booking))->toBe('12:00');
+    expect(BookingExtension::where('status', 'pending')->count())->toBe(0);
 });
 
 test('students on the waiting list for that time come first', function () {
     $aina = extStudent('Aina');
     $booking = extBooking($aina, '10:00', '12:00');
-    WaitingList::create([
-        'user_id' => extStudent('Ben')->id,
-        'room_type' => 'discussion',
-        'wanted_start' => Carbon::parse('2026-11-16 12:00', 'Asia/Kuala_Lumpur')->utc(),
-        'wanted_end' => Carbon::parse('2026-11-16 13:00', 'Asia/Kuala_Lumpur')->utc(),
-        'party_size' => 1,
-        'joined_at' => now(),
-        'status' => 'waiting',
-    ]);
+    extQueue('12:00', '13:00');
     Sanctum::actingAs($aina);
 
     extRequest($booking)->assertStatus(409)
         ->assertJsonPath('message', 'Other students are on the waiting list for this time, so the room goes to them first.');
+});
+
+test('staff approval checks priority again: a student who joined the queue meanwhile comes first', function () {
+    $aina = extStudent('Aina');
+    $booking = extBooking($aina, '10:00', '12:00');
+    Sanctum::actingAs($aina);
+    extRequest($booking)->assertStatus(202);
+
+    extQueue('12:00', '13:00'); // joins after the request
+
+    extDecide(BookingExtension::sole(), 'approved')->assertStatus(422)
+        ->assertJsonPath('message', 'Cannot approve: other students are on the waiting list for this time, so the room goes to them first.');
+
+    expect(extEnd($booking))->toBe('12:00');
+    expect(BookingExtension::sole()->status)->toBe('pending');
+});
+
+test('a request that waited too long cannot be approved', function () {
+    $aina = extStudent('Aina');
+    $booking = extBooking($aina, '10:00', '12:00', 'checked_in');
+    Sanctum::actingAs($aina);
+    extRequest($booking)->assertStatus(202); // asks for 12:00 - 1:00 PM
+
+    extAt('13:05');
+    extDecide(BookingExtension::sole(), 'approved')->assertStatus(422);
+    extDecide(BookingExtension::sole(), 'rejected')->assertOk();
+});
+
+test('one request at a time, and students cannot decide requests', function () {
+    $aina = extStudent('Aina');
+    $booking = extBooking($aina, '10:00', '12:00');
+    Sanctum::actingAs($aina);
+
+    extRequest($booking)->assertStatus(202);
+    extRequest($booking)->assertStatus(409)
+        ->assertJsonPath('message', 'You have already asked for more time. The library staff will reply soon.');
+
+    test()->patchJson('/api/staff/extensions/'.BookingExtension::sole()->id.'/decision', ['decision' => 'approved'])->assertForbidden();
 });
 
 test('you can only ask in the last 15 minutes of the booking', function () {
@@ -119,7 +207,7 @@ test('you can only ask in the last 15 minutes of the booking', function () {
         ->assertJsonPath('message', 'You can request an extension in the last 15 minutes of your booking (from 11:45 AM).');
 
     extAt('11:45');
-    extRequest($booking)->assertOk()->assertJsonPath('booking.end_time', '13:00');
+    extRequest($booking)->assertStatus(202)->assertJsonPath('extension.requested_end_time', '13:00');
 });
 
 test('a booking cannot go past closing time', function () {
@@ -143,6 +231,21 @@ test('only your own active bookings can be extended', function () {
     extRequest($bens)->assertForbidden();
     extRequest($cancelled)->assertStatus(422)->assertJsonPath('message', 'Only confirmed or checked-in bookings can be extended.');
     extRequest($ended)->assertStatus(422)->assertJsonPath('message', 'This booking has already ended.');
+});
+
+test('the staff dashboard lists pending requests first, with the extra hours', function () {
+    $aina = extStudent('Aina');
+    $booking = extBooking($aina, '10:00', '12:00');
+    Sanctum::actingAs($aina);
+    extRequest($booking, 2)->assertStatus(202);
+
+    Sanctum::actingAs(extStaff());
+    test()->getJson('/api/staff/dashboard')->assertOk()
+        ->assertJsonPath('extensions.0.status', 'pending')
+        ->assertJsonPath('extensions.0.extra_hours', 2)
+        ->assertJsonPath('extensions.0.current_end', '12:00')
+        ->assertJsonPath('extensions.0.requested_end', '14:00')
+        ->assertJsonPath('extensions.0.too_late', false);
 });
 
 test('my bookings says which bookings can be extended, and from when', function () {

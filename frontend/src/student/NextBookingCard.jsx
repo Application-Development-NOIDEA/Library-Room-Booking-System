@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { QRCodeSVG } from "qrcode.react";
 import { USE_MOCK_AUTH } from "../auth/authService";
-import { cancelBooking, getBookingQr, requestExtension } from "./bookingService";
+import { cancelBooking, requestExtension } from "./bookingService";
+import BookingQr from "./BookingQr";
 import "./NextBookingCard.css";
 
 const CHECK_IN_MINUTES = 15; // after the start, before the room goes to the waiting list
@@ -42,8 +42,8 @@ function stageOf(booking, now) {
   const checkInEnds = new Date(start.getTime() + CHECK_IN_MINUTES * 60000);
 
   if (booking.status === "held") return "offer";
-  if (now >= end) return "ended";
   if (booking.status === "checked_in") return "in-use";
+  if (now >= end) return "ended";
   if (now < start) return "upcoming";
   if (now < checkInEnds) return "check-in";
   return "late";
@@ -59,7 +59,6 @@ function stageOf(booking, now) {
 export default function NextBookingCard({ booking, token, onChanged, onNavigate }) {
   const [now, setNow] = useState(() => new Date());
   const [panel, setPanel] = useState(null); // null | "qr" | "extend" | "cancel"
-  const [qr, setQr] = useState({ loading: false, value: "", error: "" });
   const [hours, setHours] = useState(1);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null); // { tone: "ok" | "error", text }
@@ -92,7 +91,7 @@ export default function NextBookingCard({ booking, token, onChanged, onNavigate 
       label: "Starts in",
       big: countdown(start - now),
       progress: null,
-      hint: `Check in at the counter between ${clock(start)} and ${clock(new Date(start.getTime() + CHECK_IN_MINUTES * 60000))}.`,
+      hint: `Staff scan your QR at the counter. Check-in opens ${clock(new Date(start.getTime() - CHECK_IN_MINUTES * 60000))} and closes ${clock(new Date(start.getTime() + CHECK_IN_MINUTES * 60000))}.`,
     };
   } else if (stage === "check-in") {
     const left = start.getTime() + CHECK_IN_MINUTES * 60000 - now.getTime();
@@ -105,12 +104,14 @@ export default function NextBookingCard({ booking, token, onChanged, onNavigate 
     };
   } else if (stage === "in-use") {
     view = {
-      label: "Time left",
-      big: countdown(end - now),
+      label: now >= end ? "Time to check out" : "Time left",
+      big: now >= end ? "Please check out" : countdown(end - now),
       progress: (end - now) / (end - start),
-      hint: canExtend
-        ? "Need more time? You can extend now if nobody has booked the next slot."
-        : `You can ask for more time from ${clock(extendOpensAt)}.`,
+      hint: now >= end
+        ? "Your reserved slot has ended. Show your booking QR to library staff at the counter to check out."
+        : canExtend
+          ? "Need more time? Request an extension now; staff will check reservations and waiting-list priority."
+          : `You can ask for more time from ${clock(extendOpensAt)}.`,
     };
   } else if (stage === "offer") {
     view = {
@@ -126,25 +127,14 @@ export default function NextBookingCard({ booking, token, onChanged, onNavigate 
       big: "—",
       progress: 0,
       tone: "urgent",
-      hint: "Go to the counter now. If staff haven't released the room yet, they can still check you in.",
+      hint: "Your QR check-in window has closed. The room may be released as a no-show. Contact library staff to confirm your booking status.",
     };
   } else {
     view = { label: "Ended", big: "Done", progress: 0, hint: "This booking has ended." };
   }
 
-  async function openQr() {
+  function openQr() {
     setPanel("qr");
-    if (USE_MOCK_AUTH || !apiId) {
-      setQr({ loading: false, value: `DEMO-${booking.id}`, error: "" });
-      return;
-    }
-    setQr({ loading: true, value: "", error: "" });
-    try {
-      const data = await getBookingQr(token, apiId);
-      setQr({ loading: false, value: data.qr_token ?? data.token ?? "", error: "" });
-    } catch (err) {
-      setQr({ loading: false, value: "", error: err.message });
-    }
   }
 
   async function run(task, okText) {
@@ -240,18 +230,14 @@ export default function NextBookingCard({ booking, token, onChanged, onNavigate 
       {/* Panels */}
       {panel === "qr" && (
         <div className="next-card-panel qr">
-          {qr.loading ? (
-            <p>Generating your QR code…</p>
-          ) : qr.error ? (
-            <p role="alert">{qr.error}</p>
-          ) : (
-            <>
-              <div className="next-card-qr">
-                <QRCodeSVG value={qr.value} size={180} level="M" marginSize={2} />
-              </div>
-              <p>Show this at the library counter. Opening a new QR code makes the old one stop working.</p>
-            </>
-          )}
+          <BookingQr
+            key={booking.id}
+            token={token}
+            bookingId={USE_MOCK_AUTH ? null : apiId}
+            reference={booking.id}
+            size={180}
+            onStatusChange={() => onChanged?.()}
+          />
           <button type="button" className="next-btn ghost" onClick={() => setPanel(null)}>
             Close
           </button>

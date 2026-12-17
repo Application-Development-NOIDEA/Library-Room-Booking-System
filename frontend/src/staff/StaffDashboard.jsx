@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReservationsPanel from './ReservationsPanel';
-import CameraQrScanner from './CameraQrScanner';
+import ScanDesk from './ScanDesk';
 import ReportAnalyzer from './ReportAnalyzer';
+import UsageReports from './UsageReports';
 import { staffApi } from './staffService';
 import { tokenStore } from '../auth/authService';
 import './StaffDashboard.css';
@@ -39,6 +40,7 @@ const NAVIGATION = [
   ['extensions', '↗', 'Extensions'],
   ['reports', '✎', 'Issue Reports'],
   ['analyzer', '✦', 'AI Report Analyzer'],
+  ['usage', '▨', 'Usage Reports'],
 ];
 
 const STATUS_LABELS = {
@@ -141,16 +143,24 @@ export default function StaffDashboard({ token, user }) {
   const [queue, setQueue] = useState({ pending_count: 0, items: [] });
   const [drafts, setDrafts] = useState({});
 
-  const [qrInput, setQrInput] = useState('');
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(null); // booking opened on the check-in desk from another tab
   const [walkIn, setWalkIn] = useState(defaultWalkIn);
   const [summary, setSummary] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [now, setNow] = useState(new Date());
+<<<<<<< HEAD
 
   // Keep the greeting / date fresh without a reload
   useEffect(() => {
     const clock = window.setInterval(() => setNow(new Date()), 60 * 1000);
+=======
+  const pendingExtensions = data.extensions.filter((x) => x.status === 'pending').length;
+
+  // Keep the greeting / date fresh without a reload
+  useEffect(() => {
+    // Every 15 s, so the desk buttons switch on/off right when check-in opens or closes
+    const clock = window.setInterval(() => setNow(new Date()), 15 * 1000);
+>>>>>>> 0a4c5b69e70ffa70165d798b504859c4d6700094
     return () => window.clearInterval(clock);
   }, []);
 
@@ -174,6 +184,13 @@ export default function StaffDashboard({ token, user }) {
     load();
   }, [load]);
 
+  // Extension requests arrive in the last 15 minutes of a booking, so keep the list fresh while it is open
+  useEffect(() => {
+    if (tab !== 'extensions') return undefined;
+    const timer = window.setInterval(load, 30 * 1000);
+    return () => window.clearInterval(timer);
+  }, [tab, load]);
+
   /* Run a staff action, show the result, then refresh everything from the server. */
   async function act(task, okMessage) {
     setBusy(true);
@@ -191,45 +208,10 @@ export default function StaffDashboard({ token, user }) {
     }
   }
 
-  const lookup = useCallback(
-    async (query) => {
-      const value = query.trim();
-      if (!value) return;
-      setBusy(true);
-      try {
-        const { booking } = await staffApi.lookup(token, value);
-        setSelected(booking);
-        setNotice('');
-      } catch (err) {
-        setSelected(null);
-        setNotice(err.message);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [token]
-  );
-
-  // Stable function, so the camera is not restarted on every render
-  const handleScan = useCallback(
-    (value) => {
-      setQrInput('');
-      lookup(value);
-    },
-    [lookup]
-  );
-
   function selectBooking(booking) {
     setSelected(booking);
     setNotice('');
     setTab('checkin');
-  }
-
-  async function bookingAction(kind) {
-    if (!selected) return;
-    const messages = { checkIn: 'Checked in.', checkOut: 'Checked out.', noShow: 'Marked as no-show.' };
-    const result = await act(() => staffApi[kind](token, selected.id), messages[kind]);
-    if (result?.booking) setSelected(result.booking);
   }
 
   const activeRooms = data.rooms.filter((room) => room.status === 'active');
@@ -397,6 +379,12 @@ export default function StaffDashboard({ token, user }) {
             >
               <span aria-hidden="true">{symbol}</span>
               {name}
+<<<<<<< HEAD
+=======
+              {id === 'extensions' && pendingExtensions > 0 && (
+                <em className="staff-nav-badge">{pendingExtensions}</em>
+              )}
+>>>>>>> 0a4c5b69e70ffa70165d798b504859c4d6700094
               {id === 'analyzer' && queue.pending_count > 0 && (
                 <em className="staff-nav-badge">{queue.pending_count}</em>
               )}
@@ -642,75 +630,9 @@ export default function StaffDashboard({ token, user }) {
             </>
           )}
 
-          {/* QR CHECK-IN */}
+          {/* QR CHECK-IN: scanning checks in / out automatically */}
           {tab === 'checkin' && (
-            <section className="staff-panel">
-              <h2>QR Check-in / Check-out</h2>
-              <p className="staff-muted">
-                Scan the student&apos;s booking QR, or type the booking reference (for example BK-0012).
-                Check-in opens 15 minutes before the start time.
-              </p>
-
-              <div className="staff-lookup">
-                <input
-                  className="staff-input"
-                  placeholder="BK-0012 or scan a QR code"
-                  aria-label="Booking reference"
-                  value={qrInput}
-                  onChange={(e) => setQrInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') lookup(qrInput);
-                  }}
-                />
-                <button className="staff-primary" type="button" disabled={busy} onClick={() => lookup(qrInput)}>
-                  Find booking
-                </button>
-              </div>
-
-              <CameraQrScanner onCode={handleScan} />
-
-              {selected ? (
-                <div className="staff-detail-card">
-                  <h3>{selected.reference}</h3>
-                  <p><strong>Student:</strong> {selected.student}{selected.matric ? ` (${selected.matric})` : ''}</p>
-                  <p><strong>Room:</strong> {selected.room_name}</p>
-                  <p><strong>Time:</strong> {selected.date} · {selected.start_time}–{selected.end_time}</p>
-                  <p>
-                    <strong>Status:</strong>{' '}
-                    <span className={statusClass(selected.status)}>{label(selected.status)}</span>
-                  </p>
-
-                  <div className="staff-button-row">
-                    <button
-                      className="staff-primary"
-                      type="button"
-                      disabled={busy || selected.status !== 'confirmed'}
-                      onClick={() => bookingAction('checkIn')}
-                    >
-                      Check in
-                    </button>
-                    <button
-                      className="staff-secondary"
-                      type="button"
-                      disabled={busy || selected.status !== 'checked_in'}
-                      onClick={() => bookingAction('checkOut')}
-                    >
-                      Check out
-                    </button>
-                    <button
-                      className="staff-secondary"
-                      type="button"
-                      disabled={busy || selected.status !== 'confirmed'}
-                      onClick={() => bookingAction('noShow')}
-                    >
-                      Mark no-show
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="staff-empty">Scan a QR code or enter a booking reference to begin.</div>
-              )}
-            </section>
+            <ScanDesk key={selected?.id ?? 'desk'} token={token} onChanged={load} initialBooking={selected} />
           )}
 
           {/* ROOM MANAGEMENT */}
@@ -791,6 +713,10 @@ export default function StaffDashboard({ token, user }) {
           {tab === 'extensions' && (
             <section className="staff-panel">
               <h2>Booking Extensions</h2>
+              <p className="staff-muted">
+                Students ask in the last 15 minutes of a booking. Requests that clash with another booking or the waiting list
+                are refused automatically; the rest wait here for you. Approving checks again that the room is still free.
+              </p>
 
               <div className="staff-table-scroll">
                 <table className="staff-table">
@@ -800,7 +726,8 @@ export default function StaffDashboard({ token, user }) {
                       <th>Student</th>
                       <th>Room</th>
                       <th>Ends</th>
-                      <th>Requested end</th>
+                      <th>Asks until</th>
+                      <th>Asked at</th>
                       <th>Status</th>
                       <th>Action</th>
                     </tr>
@@ -813,8 +740,15 @@ export default function StaffDashboard({ token, user }) {
                           <td>{item.student}</td>
                           <td>{item.room}</td>
                           <td>{item.current_end}</td>
-                          <td>{item.requested_end}</td>
-                          <td><span className={statusClass(item.status)}>{label(item.status)}</span></td>
+                          <td>
+                            {item.requested_end}
+                            {item.extra_hours ? <small className="staff-muted"> (+{item.extra_hours} h)</small> : null}
+                          </td>
+                          <td>{item.requested_at ?? '—'}</td>
+                          <td>
+                            <span className={statusClass(item.status)}>{label(item.status)}</span>
+                            {item.too_late && <small className="staff-muted"> · too late</small>}
+                          </td>
                           <td>
                             <div className="staff-button-row">
                               {['approved', 'rejected'].map((decision) => (
@@ -822,7 +756,7 @@ export default function StaffDashboard({ token, user }) {
                                   key={decision}
                                   className="staff-mini-button"
                                   type="button"
-                                  disabled={busy || item.status !== 'pending'}
+                                  disabled={busy || item.status !== 'pending' || (decision === 'approved' && item.too_late)}
                                   onClick={() => decideExtension(item, decision)}
                                 >
                                   {decision === 'approved' ? 'Approve' : 'Reject'}
@@ -833,7 +767,7 @@ export default function StaffDashboard({ token, user }) {
                         </tr>
                       ))
                     ) : (
-                      <tr><td colSpan={7}>No extension requests.</td></tr>
+                      <tr><td colSpan={8}>No extension requests yet.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -914,6 +848,8 @@ export default function StaffDashboard({ token, user }) {
           )}
 
           {/* REPORT ANALYZER + REVIEW QUEUE */}
+          {tab === 'usage' && <UsageReports token={token} />}
+
           {tab === 'analyzer' && (
             <>
               <section className="staff-panel">

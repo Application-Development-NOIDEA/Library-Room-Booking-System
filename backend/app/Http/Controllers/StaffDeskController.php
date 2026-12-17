@@ -9,6 +9,7 @@ use App\Models\IssueReport;
 use App\Models\Room;
 use App\Models\User;
 use App\Models\WaitingList;
+use App\Services\QR\BookingQrService;
 use App\Services\WaitingListService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,10 +25,9 @@ class StaffDeskController extends Controller
 {
     private const TZ = 'Asia/Kuala_Lumpur';
 
-    /** Staff may check a student in this long before the booking starts. */
-    private const EARLY_CHECK_IN_MINUTES = 15;
-
     private const MAX_WALK_IN_HOURS = 4;
+
+    public function __construct(private BookingQrService $qr) {}
 
     /* ------------------------------------------------------------------
      | GET /api/staff/dashboard
@@ -38,7 +38,7 @@ class StaffDeskController extends Controller
         $dayStart = Carbon::now(self::TZ)->startOfDay();
         $dayEnd = $dayStart->copy()->endOfDay();
 
-        $bookings = Booking::with(['room', 'user'])
+        $bookings = Booking::with(['room', 'user', 'checkins'])
             ->overlapping($dayStart->copy()->setTimezone($appTz), $dayEnd->copy()->setTimezone($appTz))
             ->orderBy('start_at')->orderBy('id')
             ->get();
@@ -93,6 +93,11 @@ class StaffDeskController extends Controller
                 'room' => $x->booking?->room?->room_code,
                 'current_end' => $x->booking?->end_at->copy()->setTimezone(self::TZ)->format('H:i'),
                 'requested_end' => $x->requested_end_at->copy()->setTimezone(self::TZ)->format('H:i'),
+                'requested_at' => $x->requested_at?->copy()->setTimezone(self::TZ)->format('j M, g:i A'),
+                'extra_hours' => $x->status === 'pending' && $x->booking
+                    ? (int) round($x->booking->end_at->diffInMinutes($x->requested_end_at, false) / 60)
+                    : null,
+                'too_late' => $x->status === 'pending' && $x->requested_end_at->lessThanOrEqualTo(now()),
                 'status' => $x->status,
             ])->values(),
             'reports' => $reports->map(fn (IssueReport $r) => [
@@ -123,15 +128,7 @@ class StaffDeskController extends Controller
     {
         $query = trim($request->validate(['query' => ['required', 'string', 'max:200']])['query']);
 
-        $booking = null;
-        if (preg_match('/^BK-?(\d+)$/i', $query, $match)) {
-            $booking = Booking::with(['room', 'user'])->find((int) $match[1]);
-        } elseif (preg_match('/^[a-f0-9]{64}$/i', $query)) {
-            // The student's QR holds a random token; only its hash is stored.
-            $booking = Booking::with(['room', 'user'])
-                ->where('qr_token_hash', hash('sha256', strtolower($query)))
-                ->first();
-        }
+        $booking = $this->find($query);
 
         if (! $booking) {
             return response()->json(['message' => 'No booking found for that reference or QR code.'], 404);
@@ -141,41 +138,74 @@ class StaffDeskController extends Controller
     }
 
     /* ------------------------------------------------------------------
+     | POST /api/staff/bookings/scan   { query: <QR token> | "BK-0012" }
+     |
+     | One step at the desk: a scanned QR checks the student in, and the
+     | same QR scanned again checks them out. Expired codes are refused.
+     * ------------------------------------------------------------------ */
+    public function scan(Request $request): JsonResponse
+    {
+        $query = trim($request->validate(['query' => ['required', 'string', 'max:200']])['query']);
+        $booking = $this->find($query);
+
+        if (! $booking) {
+            return response()->json([
+                'message' => preg_match(BookingQrService::TOKEN_PATTERN, $query)
+                    ? 'This QR code is not valid. It may be an old code: ask the student to open the QR again in My Bookings.'
+                    : 'No booking found for that reference or QR code.',
+                'result' => 'invalid',
+            ], 404);
+        }
+
+        $state = $this->qr->state($booking);
+        $action = match ($state) {
+            'check_in' => 'checked_in',
+            'check_out' => 'checked_out',
+            default => null,
+        };
+
+        if (! $action) {
+            $message = match ($state) {
+                'not_yet_open' => 'Too early. Check-in opens at '
+                    .$this->qr->checkInOpensAt($booking)->setTimezone(self::TZ)->format('H:i').'.',
+                'used' => 'This student has already checked out.',
+                default => $booking->status === Booking::STATUS_CONFIRMED
+                    ? 'This QR code has expired: the student did not check in within '
+                        .WaitingListService::CHECK_IN_GRACE_MINUTES.' minutes, so the booking is being cancelled.'
+                    : 'This QR code is no longer valid (booking is '.str_replace('_', ' ', $booking->status).').',
+            };
+
+            return response()->json([
+                'message' => $message,
+                'result' => $state,
+                'booking' => $this->row($booking),
+            ], 422);
+        }
+
+        $error = $action === 'checked_in'
+            ? $this->qr->checkIn($booking, $request->user())
+            : $this->qr->checkOut($booking, $request->user());
+
+        if ($error) {
+            return response()->json(['message' => $error, 'result' => 'refused', 'booking' => $this->row($booking->fresh(['room', 'user']))], 422);
+        }
+
+        $fresh = $booking->fresh(['room', 'user']);
+
+        return response()->json([
+            'result' => $action,
+            'message' => ($fresh->user?->name ?? 'Student').($action === 'checked_in' ? ' is checked in to ' : ' is checked out of ')
+                .($fresh->room?->room_name ?? 'the room').'.',
+            'booking' => $this->row($fresh),
+        ]);
+    }
+
+    /* ------------------------------------------------------------------
      | POST /api/staff/bookings/{booking}/check-in
      * ------------------------------------------------------------------ */
     public function checkIn(Request $request, Booking $booking): JsonResponse
     {
-        $now = Carbon::now();
-
-        $error = DB::transaction(function () use ($booking, $request, $now) {
-            $b = Booking::whereKey($booking->id)->lockForUpdate()->first();
-
-            if ($b->status === Booking::STATUS_NO_SHOW) {
-                return 'This booking was already released as a no-show.';
-            }
-            if ($b->status !== Booking::STATUS_CONFIRMED) {
-                return 'Only confirmed bookings can be checked in (this one is '.str_replace('_', ' ', $b->status).').';
-            }
-            if ($now->lessThan($b->start_at->copy()->subMinutes(self::EARLY_CHECK_IN_MINUTES))) {
-                return 'Too early. Check-in opens '.self::EARLY_CHECK_IN_MINUTES.' minutes before the start time.';
-            }
-            if ($now->greaterThanOrEqualTo($b->end_at)) {
-                return 'This booking has already ended.';
-            }
-
-            $b->status = Booking::STATUS_CHECKED_IN;
-            $b->save();
-
-            BookingCheckin::create([
-                'booking_id' => $b->id,
-                'checked_in_at' => $now,
-                'checked_in_by' => $request->user()->id,
-            ]);
-
-            return null;
-        });
-
-        if ($error) {
+        if ($error = $this->qr->checkIn($booking, $request->user())) {
             return response()->json(['message' => $error], 422);
         }
 
@@ -187,28 +217,7 @@ class StaffDeskController extends Controller
      * ------------------------------------------------------------------ */
     public function checkOut(Request $request, Booking $booking): JsonResponse
     {
-        $now = Carbon::now();
-
-        $error = DB::transaction(function () use ($booking, $request, $now) {
-            $b = Booking::whereKey($booking->id)->lockForUpdate()->first();
-
-            if ($b->status !== Booking::STATUS_CHECKED_IN) {
-                return 'Only students who are checked in can be checked out.';
-            }
-
-            $b->status = Booking::STATUS_CHECKED_OUT;
-            $b->save();
-
-            $checkin = BookingCheckin::where('booking_id', $b->id)->latest('id')->first()
-                ?? new BookingCheckin(['booking_id' => $b->id]);
-            $checkin->checked_out_at = $now;
-            $checkin->checked_out_by = $request->user()->id;
-            $checkin->save();
-
-            return null;
-        });
-
-        if ($error) {
+        if ($error = $this->qr->checkOut($booking, $request->user())) {
             return response()->json(['message' => $error], 422);
         }
 
@@ -246,6 +255,18 @@ class StaffDeskController extends Controller
             'booking_id' => $booking->id,
             'staff_id' => $request->user()->id,
         ]);
+
+        $booking->loadMissing('room');
+        \App\Models\UserNotification::create([
+            'user_id' => $booking->user_id,
+            'message_type' => 'booking_no_show',
+            'message' => "Library staff marked your booking for {$booking->room?->room_name} as a no-show, so the room was released.",
+            'delivered_at' => now(),
+            'status' => 'sent',
+        ]);
+
+        // The freed room goes to the next student on the waiting list.
+        app(WaitingListService::class)->offerFreeRooms();
 
         return response()->json(['booking' => $this->row($booking->fresh(['room', 'user']))]);
     }
@@ -336,6 +357,11 @@ class StaffDeskController extends Controller
         $room->status = $data['status'];
         $room->save();
 
+        // A room back in use can serve students waiting for that room type.
+        if ($data['status'] === 'active') {
+            app(WaitingListService::class)->offerFreeRooms();
+        }
+
         // Existing bookings are left alone; staff are told how many students to contact.
         $affected = $data['status'] === 'maintenance'
             ? Booking::where('room_id', $room->id)
@@ -359,11 +385,19 @@ class StaffDeskController extends Controller
     }
 
     /* ------------------------------------------------------------------
-     | PATCH /api/staff/extensions/{extension}/decision   { decision: approved | rejected }
+     | PATCH /api/staff/extensions/{extension}/decision   { decision: approved | rejected, reason? }
+     |
+     | Students ask for more time in My Bookings (BookingExtensionController);
+     | staff decide here. Approving re-checks priority: the room must still be
+     | free and nobody on the waiting list may want that time. The student gets
+     | a notification (bell + email) either way.
      * ------------------------------------------------------------------ */
     public function decideExtension(Request $request, int $extension): JsonResponse
     {
-        $data = $request->validate(['decision' => ['required', Rule::in(['approved', 'rejected'])]]);
+        $data = $request->validate([
+            'decision' => ['required', Rule::in(['approved', 'rejected'])],
+            'reason' => ['nullable', 'string', 'max:200'],
+        ]);
 
         $outcome = DB::transaction(function () use ($extension, $data) {
             $ext = BookingExtension::whereKey($extension)->lockForUpdate()->first();
@@ -375,26 +409,27 @@ class StaffDeskController extends Controller
                 return [409, 'This request has already been decided.'];
             }
 
-            if ($data['decision'] === 'approved') {
-                $booking = Booking::with('room')->whereKey($ext->booking_id)->lockForUpdate()->first();
+            $booking = Booking::with('room')->whereKey($ext->booking_id)->lockForUpdate()->first();
 
+            if ($data['decision'] === 'approved') {
                 if (! $booking || ! in_array($booking->status, [Booking::STATUS_CONFIRMED, Booking::STATUS_CHECKED_IN], true)) {
                     return [422, 'That booking is no longer active.'];
                 }
                 if ($ext->requested_end_at->lessThanOrEqualTo($booking->end_at)) {
                     return [422, 'The requested end time is not later than the current end time.'];
                 }
+                if ($ext->requested_end_at->lessThanOrEqualTo(now())) {
+                    return [422, 'Too late: the extra time asked for has already passed. Reject this request.'];
+                }
                 if ($booking->room?->status !== 'active') {
                     return [422, 'The room is under maintenance.'];
                 }
 
-                $clash = Booking::active()
-                    ->where('room_id', $booking->room_id)
-                    ->where('id', '!=', $booking->id)
-                    ->overlapping($booking->end_at, $ext->requested_end_at)
-                    ->exists();
-                if ($clash) {
-                    return [422, 'Another booking uses this room right after the current end time.'];
+                // Same room locked, so two approvals can't hand out the same hour.
+                Room::whereKey($booking->room_id)->lockForUpdate()->first();
+                $blocker = BookingExtensionController::blocker($booking, $booking->end_at->copy(), $ext->requested_end_at->copy());
+                if ($blocker) {
+                    return [422, 'Cannot approve: '.lcfirst($blocker)];
                 }
 
                 $booking->end_at = $ext->requested_end_at;
@@ -404,6 +439,10 @@ class StaffDeskController extends Controller
             $ext->status = $data['decision'];
             $ext->save();
 
+            if ($booking) {
+                $this->notifyExtensionDecision($booking, $ext, $data['reason'] ?? null);
+            }
+
             return null;
         });
 
@@ -411,7 +450,26 @@ class StaffDeskController extends Controller
             return response()->json(['message' => $outcome[1]], $outcome[0]);
         }
 
-        return response()->json(['message' => 'Extension '.$data['decision'].'.']);
+        return response()->json(['message' => 'Extension '.$data['decision'].'. The student has been notified.']);
+    }
+
+    private function notifyExtensionDecision(Booking $booking, BookingExtension $ext, ?string $reason): void
+    {
+        $room = $booking->room?->room_name ?? 'your room';
+        $approved = $ext->status === BookingExtension::STATUS_APPROVED;
+
+        $message = $approved
+            ? "Your extension for {$room} was approved. Your booking now ends at ".BookingExtensionController::time($booking->end_at).'.'
+            : "Your extension request for {$room} was not approved. Please finish by ".BookingExtensionController::time($booking->end_at).'.'
+                .($reason ? ' Reason: '.trim($reason) : '');
+
+        \App\Models\UserNotification::create([
+            'user_id' => $booking->user_id,
+            'message_type' => $approved ? 'extension_approved' : 'extension_rejected',
+            'message' => $message,
+            'delivered_at' => now(),
+            'status' => 'sent',
+        ]);
     }
 
     /* ------------------------------------------------------------------
@@ -431,6 +489,17 @@ class StaffDeskController extends Controller
 
     /* ================================================================== */
 
+    /** A booking from a reference (BK-0012) or a scanned QR token. */
+    private function find(string $query): ?Booking
+    {
+        if (preg_match('/^BK-?(\d+)$/i', $query, $match)) {
+            return Booking::with(['room', 'user'])->find((int) $match[1]);
+        }
+
+        // The student's QR holds a random token; only its hash is stored.
+        return $this->qr->findByToken($query);
+    }
+
     private function row(Booking $b): array
     {
         $start = $b->start_at->copy()->setTimezone(self::TZ);
@@ -447,6 +516,9 @@ class StaffDeskController extends Controller
             'start_time' => $start->format('H:i'),
             'end_time' => $end->format('H:i'),
             'status' => $b->status,
+            'qr_state' => $this->qr->state($b),
+            'check_in_deadline' => $this->qr->checkInDeadline($b)->setTimezone(self::TZ)->format('H:i'),
+            ...$this->qr->times($b),
         ];
     }
 }

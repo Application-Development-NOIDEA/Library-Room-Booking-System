@@ -1,0 +1,57 @@
+.check-in-guide {
+  margin: 24px 0;
+  padding: 20px 22px;
+  background: #fff;
+  border: 1px solid #e5dce0;
+  border-radius: 16px;
+  box-shadow: 0 3px 18px rgb(63 23 38 / 4%);
+  color: #302a32;
+  text-align: left;
+}
+.check-in-guide__heading { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
+.check-in-guide__icon {
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
+  height: 36px;
+  border-radius: 11px;
+  background: #f5e9ed;
+  color: #75243a;
+  font-size: 20px;
+}
+.check-in-guide__heading h2 { margin: 0 0 4px; font-size: 17px; font-weight: 650; color: #75243a; }
+.check-in-guide__heading p { margin: 0; font-size: 13px; line-height: 1.6; color: #625762; }
+.check-in-guide__steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+}
+.check-in-guide__steps li {
+  min-width: 0;
+  border: 1px solid #efe9eb;
+  background: #fcfafb;
+  border-radius: 12px;
+  padding: 14px;
+}
+.check-in-guide__steps strong { display: block; margin-bottom: 5px; font-size: 13px; color: #492033; }
+.check-in-guide__steps span { display: block; font-size: 12px; line-height: 1.65; color: #5f5660; }
+.check-in-guide__steps b { color: #75243a; }
+.check-in-guide__warning {
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  border-left: 3px solid #b49250;
+  border-radius: 0 9px 9px 0;
+  background: #faf5e9;
+  color: #5c471e;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.check-in-guide--compact { margin: 16px 0; padding: 18px; }
+@media (max-width: 700px) {
+  .check-in-guide__steps { grid-template-columns: 1fr; gap: 8px; }
+  .check-in-guide { padding: 17px; }
+  .check-in-guide__steps li { padding: 12px; }
+}

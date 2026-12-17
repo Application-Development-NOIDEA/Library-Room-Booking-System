@@ -1,6 +1,7 @@
-import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useState } from "react";
 import "./MyBookings.css";
+import BookingQr from "./BookingQr";
+import BookingCheckInGuide from "./BookingCheckInGuide";
 import { useAuth } from "../auth/AuthContext";
 import { USE_MOCK_AUTH } from "../auth/authService";
 import {
@@ -8,7 +9,6 @@ import {
   formatBookingDate,
   formatTime,
   formatTimeRange,
-  getBookingQr,
   listMyBookings,
   requestExtension,
 } from "./bookingService";
@@ -74,7 +74,7 @@ const STATUS_LABELS = {
   held: "Held",
   confirmed: "Confirmed",
   checked_in: "Checked in",
-  checked_out: "Completed",
+  checked_out: "Checked out",
   cancelled: "Cancelled",
   no_show: "No show",
 };
@@ -84,7 +84,7 @@ const TAB_NAMES = { upcoming: "Upcoming", completed: "Completed", cancelled: "Ca
 /** Turns a booking from the API into the shape the cards below use. */
 function toCard(booking) {
   const status =
-    booking.tab === "completed" && booking.status === "confirmed" ? "Completed" : STATUS_LABELS[booking.status] ?? booking.status;
+    booking.tab === "completed" && booking.status === "confirmed" ? "Session ended" : STATUS_LABELS[booking.status] ?? booking.status;
   return {
     id: booking.reference,
     apiId: booking.id,
@@ -93,12 +93,47 @@ function toCard(booking) {
     date: formatBookingDate(booking.date),
     time: formatTimeRange(booking.start_time, booking.end_time),
     status,
+    statusCode: booking.status,
+    startAt: booking.start_at,
     tab: TAB_NAMES[booking.tab] ?? "Upcoming",
     canCancel: booking.can_cancel,
     extendFrom: booking.extend_from, // null when it can't be extended at all
+    extensionPending: booking.extension_pending, // asked, waiting for staff
     endTime: booking.end_time,
     endAt: booking.end_at,
   };
+}
+
+function checkInWindow(booking) {
+  if (!booking.startAt) return null;
+  const start = Date.parse(booking.startAt);
+  if (!Number.isFinite(start)) return null;
+  const time = (offset) => new Date(start + offset * 60000).toLocaleTimeString("en-MY", {
+    hour: "numeric", minute: "2-digit", timeZone: "Asia/Kuala_Lumpur",
+  });
+  return time(-15) + " – " + time(15);
+}
+
+function bookingStatusHelp(booking) {
+  if (booking.tab === "Completed" && booking.statusCode === "confirmed") {
+    return "This booking's time has passed. Check with library staff if your check-in was not recorded.";
+  }
+  switch (booking.statusCode) {
+    case "confirmed":
+      return "Ready for check-in. Show your QR to library staff within the allowed check-in window.";
+    case "checked_in":
+      return "You're checked in. Show the same QR to staff when leaving to complete check-out.";
+    case "checked_out":
+      return "Checked out successfully. Your QR can no longer be used.";
+    case "no_show":
+      return "No-show: the check-in window passed and the room was released.";
+    case "cancelled":
+      return "Cancelled: this reservation is no longer active and the QR cannot be used.";
+    case "held":
+      return "Room temporarily held. Follow the waiting-list offer instructions to confirm it.";
+    default:
+      return "";
+  }
 }
 
 export default function MyBookings() {
@@ -110,7 +145,6 @@ export default function MyBookings() {
   const [cancelling, setCancelling] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState("");
-  const [qrState, setQrState] = useState({ loading: false, token: "", error: "" });
   const [extendHours, setExtendHours] = useState(1);
   const [extending, setExtending] = useState(false);
   const [extendError, setExtendError] = useState("");
@@ -142,19 +176,8 @@ export default function MyBookings() {
     (booking) => booking.tab === activeTab
   );
 
-  async function openQr(booking) {
+  function openQr(booking) {
     setDialog({ type: "qr", booking });
-    if (USE_MOCK_AUTH) {
-      setQrState({ loading: false, token: `DEMO-${booking.id}`, error: "" });
-      return;
-    }
-    setQrState({ loading: true, token: "", error: "" });
-    try {
-      const data = await getBookingQr(token, booking.apiId);
-      setQrState({ loading: false, token: data.qr_token ?? data.token ?? data.qr ?? "", error: "" });
-    } catch (err) {
-      setQrState({ loading: false, token: "", error: err.message });
-    }
   }
 
   function openExtension(booking) {
@@ -226,13 +249,7 @@ export default function MyBookings() {
         {USE_MOCK_AUTH && <span className="booking-preview-label">Sample data</span>}
       </div>
 
-      <div className="booking-guidance">
-        <span className="guidance-mark" aria-hidden="true">i</span>
-        <p>
-          Show your booking QR code at the library counter.
-          Check in within 15 minutes of your booking start time.
-        </p>
-      </div>
+      <BookingCheckInGuide />
 
       <div className="booking-filters" aria-label="Filter bookings">
         {["Upcoming", "Completed", "Cancelled"].map((tab) => {
@@ -293,7 +310,7 @@ export default function MyBookings() {
                 </span>
 
                 <span
-                  className={`booking-status ${booking.status.toLowerCase()}`}
+                  className={`booking-status ${booking.status.toLowerCase().replace(/\s+/g, "-")}`}
                 >
                   <span aria-hidden="true">●</span>
                   {booking.status}
@@ -317,7 +334,16 @@ export default function MyBookings() {
                 </div>
               </dl>
 
-              {booking.tab === "Upcoming" && (
+              {booking.tab === "Upcoming" && checkInWindow(booking) && booking.statusCode === "confirmed" && (
+                <p className="booking-checkin-window">
+                  <strong>Counter check-in:</strong> {checkInWindow(booking)} (Malaysia time)
+                </p>
+              )}
+              {bookingStatusHelp(booking) && (
+                <p className="booking-stage-note">{bookingStatusHelp(booking)}</p>
+              )}
+
+              {(booking.tab === "Upcoming" || booking.statusCode === "checked_in") && (
                 <div className="booking-actions">
                   <button
                     type="button"
@@ -330,7 +356,16 @@ export default function MyBookings() {
                   </button>
 
                   {booking.extendFrom &&
-                    (inExtensionWindow(booking, now) ? (
+                    (booking.extensionPending ? (
+                      <button
+                        type="button"
+                        className="booking-button secondary"
+                        disabled
+                        title="The library staff are looking at your request"
+                      >
+                        Waiting for staff…
+                      </button>
+                    ) : inExtensionWindow(booking, now) ? (
                       <button
                         type="button"
                         className="booking-button secondary"
@@ -406,55 +441,26 @@ export default function MyBookings() {
 
             {dialog.type === "cancel" ? (
               <p>
-                The room will be released so other students can book it.
-                This can't be undone.
+                Cancelling before the booking starts releases the room for another student.
+                You cannot undo this. Once the booking has started, online cancellation is unavailable.
               </p>
            
 ) : dialog.type === "qr" ? (
   <div className="qr-placeholder">
-    {qrState.loading ? (
-      <p>Generating your booking QR code...</p>
-    ) : qrState.error ? (
-      <p role="alert">{qrState.error}</p>
-    ) : qrState.token ? (
-      <>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "center",
-            margin: "16px 0",
-          }}
-        >
-          <QRCodeSVG
-            value={qrState.token}
-            size={220}
-            level="M"
-            marginSize={4}
-          />
-        </div>
-
-        <strong>{dialog.booking.id}</strong>
-
-        <p>
-          Show this QR code to library staff
-          when checking in.
-        </p>
-
-        <small>
-          Keep this QR code private.
-          Generating another one invalidates this code.
-        </small>
-      </>
-    ) : (
-      <p>QR code is unavailable.</p>
-    )}
+    <BookingQr
+      key={dialog.booking.id}
+      token={token}
+      bookingId={USE_MOCK_AUTH ? null : dialog.booking.apiId}
+      reference={dialog.booking.id}
+      onStatusChange={load}
+    />
   </div>
 ) : (
 
               <div className="extension-form">
                 <p>
-                  Currently {dialog.booking.time}. You get up to 2 more hours straight away if the room is free
-                  and nobody on the waiting list needs it.
+                  Currently {dialog.booking.time}. Ask for up to 2 more hours. If the room is free and nobody on the waiting
+                  list needs it, the library staff will approve it and you'll get a notification.
                 </p>
                 <div className="extension-options" role="radiogroup" aria-label="How much longer?">
                   {EXTENSION_HOURS.map((hours) => (
@@ -510,7 +516,7 @@ export default function MyBookings() {
                   disabled={extending}
                   onClick={() => submitExtension(dialog.booking)}
                 >
-                  {extending ? "Checking..." : "Request Extension"}
+                  {extending ? "Sending..." : "Send Request"}
                 </button>
               )}
             </div>
