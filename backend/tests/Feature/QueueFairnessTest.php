@@ -125,6 +125,40 @@ function qfExtend(Booking $booking, int $hours = 1)
     return test()->postJson("/api/bookings/{$booking->id}/extend", ['hours' => $hours]);
 }
 
+/** Staff approve the booking's pending extension, then we act as the student again. */
+function qfApprove(Booking $booking): void
+{
+    $extension = BookingExtension::where('booking_id', $booking->id)
+        ->where('status', 'pending')
+        ->latest('id')
+        ->firstOrFail();
+
+    $staff = User::create([
+        'name' => 'Staff',
+        'email' => uniqid('staff').'@utm.my',
+        'password' => 'Password123',
+    ]);
+    $staff->role = 'staff';
+    $staff->save();
+
+    Sanctum::actingAs($staff);
+    test()->patchJson("/api/staff/extensions/{$extension->id}/decision", ['decision' => 'approved'])->assertOk();
+
+    Sanctum::actingAs($booking->user);
+}
+
+/** The student asks and waits for staff (202), then staff approve. */
+function qfExtendApproved(Booking $booking, int $hours = 1): void
+{
+    qfExtend($booking, $hours)
+        ->assertStatus(202)
+        ->assertJsonPath('extension.status', 'pending');
+
+    expect(qfEndTime($booking))->toBe('12:00');   // nothing changes until staff decide
+
+    qfApprove($booking);
+}
+
 function qfOfferedRoom(WaitingList $entry): ?string
 {
     return WaitingListOffer::where('waiting_list_entry_id', $entry->id)->first()?->booking?->room?->room_code;
@@ -503,13 +537,13 @@ test('a longer extension is refused when the next slot is booked, but a shorter 
 
     Sanctum::actingAs($aina);
 
-    // 2 extra hours runs into Ben at 13:00.
+    // 2 extra hours runs into Ben at 13:00, so it is refused straight away.
     qfExtend($booking, 2)->assertStatus(409)
         ->assertJsonPath('message', "Someone has booked Discussion Room 1 from 1:00 PM, so it can't be extended.");
     expect(qfEndTime($booking))->toBe('12:00');
 
-    // 1 extra hour ends exactly when Ben starts, so it fits.
-    qfExtend($booking, 1)->assertOk()->assertJsonPath('extension.status', 'approved');
+    // 1 extra hour ends exactly when Ben starts, so it can go to staff and be approved.
+    qfExtendApproved($booking, 1);
     expect(qfEndTime($booking))->toBe('13:00');
 
     expect(BookingExtension::where('status', 'rejected')->count())->toBe(1);
@@ -523,7 +557,9 @@ test('a booking in another room does not block the extension', function () {
     qfBooking(qfStudent('Ben'), 'DISC-02', '12:00', '13:00');
 
     Sanctum::actingAs($aina);
-    qfExtend($booking)->assertOk()->assertJsonPath('booking.end_time', '13:00');
+    qfExtendApproved($booking);
+
+    expect(qfEndTime($booking))->toBe('13:00');
 });
 
 test('cancelled and no-show bookings in the next slot do not block the extension', function () {
@@ -534,7 +570,9 @@ test('cancelled and no-show bookings in the next slot do not block the extension
     qfBooking(qfStudent('Cara'), 'DISC-01', '13:00', '14:00', 'no_show');
 
     Sanctum::actingAs($aina);
-    qfExtend($booking, 2)->assertOk()->assertJsonPath('booking.end_time', '14:00');
+    qfExtendApproved($booking, 2);
+
+    expect(qfEndTime($booking))->toBe('14:00');
 });
 
 /* =====================================================================
@@ -570,12 +608,12 @@ test('only students really waiting for the extra time can block an extension', f
 
     Sanctum::actingAs($aina);
 
-    if ($blocks) {
+        if ($blocks) {
         qfExtend($booking)->assertStatus(409)
             ->assertJsonPath('message', 'Other students are on the waiting list for this time, so the room goes to them first.');
         expect(qfEndTime($booking))->toBe('12:00');
     } else {
-        qfExtend($booking)->assertOk()->assertJsonPath('extension.status', 'approved');
+        qfExtendApproved($booking);
         expect(qfEndTime($booking))->toBe('13:00');
     }
 })->with([
@@ -625,8 +663,8 @@ test('an approved extension keeps its room, and the queue is offered the other o
 
     // Nobody is queuing yet, so Aina may extend into 12:00 - 13:00.
     Sanctum::actingAs($aina);
-    qfExtend($ainas)->assertOk()->assertJsonPath('booking.end_time', '13:00');
-
+    qfExtendApproved($ainas);
+    expect(qfEndTime($ainas))->toBe('13:00');
     // Now both rooms are busy at 12:00, so Ben can join the queue.
     Sanctum::actingAs($ben);
     test()->postJson('/api/waiting-list', [

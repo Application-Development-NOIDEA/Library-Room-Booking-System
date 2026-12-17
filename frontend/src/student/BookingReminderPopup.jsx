@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { fetchDashboard } from "./dashboardService";
@@ -14,35 +13,11 @@ export default function BookingReminderPopup({ onViewBookings }) {
   const [popups, setPopups] = useState([]);
   const timers = useRef(new Map());
 
-  // TEMPORARY TEST: remove after confirming the popup works
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-
-    const testNotification = {
-      id: "test-popup",
-      title: "Booking Start Reminder",
-      text: "TEST: Your booking for Discussion Room 1 starts in 30 minutes. Please prepare your QR code.",
-    };
-
-    setPopups((current) => [...current, testNotification]);
-
-    const timer = window.setTimeout(() => {
-      setPopups((current) =>
-        current.filter((item) => item.id !== "test-popup")
-      );
-    }, 12000);
-
-    return () => window.clearTimeout(timer);
-  }, []);
-
-
   useEffect(() => {
     if (!token || !user?.id) return;
 
     let cancelled = false;
     let checking = false;
-    let lastCheck = 0; // the timer and window focus ask the server at most every 30 s
-    const MIN_GAP_MS = 30000;
 
     const storageKey = `psz-reminders-shown-${user.id}`;
 
@@ -61,8 +36,7 @@ export default function BookingReminderPopup({ onViewBookings }) {
     );
 
     async function checkReminders() {
-      if (cancelled || checking || Date.now() - lastCheck < MIN_GAP_MS) return;
-      lastCheck = Date.now();
+      if (cancelled || checking) return;
 
       checking = true;
 
@@ -124,7 +98,7 @@ export default function BookingReminderPopup({ onViewBookings }) {
 
     const interval = window.setInterval(
       checkReminders,
-      60000
+      20000
     );
 
     window.addEventListener("focus", checkReminders);
