@@ -7,9 +7,25 @@ import RoomList from "./RoomList";
 const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
 const TYPES = ["All", "Study", "Discussion", "Meeting", "Events"];
 
+// Public room catalogue only; never cache booking availability or user notices.
+let roomCache = null;
+let roomRequest = null;
+function fetchRooms() {
+  if (!roomRequest) {
+    roomRequest = fetch(`${API_URL}/rooms`, { headers: { Accept: "application/json" } })
+      .then((res) => {
+        if (!res.ok) throw new Error(`Server replied ${res.status}`);
+        return res.json();
+      })
+      .then((data) => { roomCache = data; return data; })
+      .finally(() => { roomRequest = null; });
+  }
+  return roomRequest;
+}
+
 export default function BrowseRooms({ onBook }) {
-  const [rooms, setRooms] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [rooms, setRooms] = useState(() => roomCache ?? []);
+  const [loading, setLoading] = useState(() => roomCache === null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [type, setType] = useState("All");
@@ -36,14 +52,10 @@ export default function BrowseRooms({ onBook }) {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    setLoading(roomCache === null);
     setError("");
 
-      fetch(`${API_URL}/rooms`, { headers: { Accept: "application/json" } })
-      .then((res) => {
-        if (!res.ok) throw new Error(`Server replied ${res.status}`);
-        return res.json();
-      })
+    fetchRooms()
       .then((data) => {
         if (!cancelled) setRooms(data);
       })
