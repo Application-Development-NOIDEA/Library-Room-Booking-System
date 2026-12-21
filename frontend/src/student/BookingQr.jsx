@@ -108,6 +108,7 @@ export default function BookingQr({ token, bookingId, reference, size = 220, onS
   useEffect(() => {
     if (demo || !qr.value) return undefined;
     let stopped = false;
+    let timer;
     const poll = async () => {
       try {
         const data = await getBookingQrStatus(token, bookingId);
@@ -117,12 +118,14 @@ export default function BookingQr({ token, bookingId, reference, size = 220, onS
         lastStatus.current = data.status;
       } catch {
         /* keep the last known status; try again next tick */
+      } finally {
+        if (!stopped) timer = window.setTimeout(poll, POLL_MS);
       }
     };
-    const timer = window.setInterval(poll, POLL_MS);
+    timer = window.setTimeout(poll, POLL_MS);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
   }, [token, bookingId, demo, qr.value]);
 

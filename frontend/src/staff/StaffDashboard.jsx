@@ -170,12 +170,10 @@ export default function StaffDashboard({ token, user }) {
 
   const load = useCallback(async () => {
     try {
-      const [snapshot, reviewQueue] = await Promise.all([
-        staffApi.dashboard(token),
-        staffApi.reviewQueue(token),
-      ]);
+      const review = staffApi.reviewQueue(token).then(setQueue).catch(() => {});
+      const snapshot = await staffApi.dashboard(token);
       setData(snapshot);
-      setQueue(reviewQueue);
+      void review;
       setLoadError('');
     } catch (err) {
       setLoadError(err.message);
@@ -653,7 +651,7 @@ export default function StaffDashboard({ token, user }) {
             <section className="staff-panel">
               <div className="staff-panel-heading">
                 <h2>Rooms &amp; Maintenance</h2>
-                <span className="staff-muted">{data.rooms.length} rooms</span>
+                <span className="staff-muted">{loading ? 'Loading rooms…' : `${data.rooms.length} rooms`}</span>
               </div>
 
               <div className="staff-room-grid">
