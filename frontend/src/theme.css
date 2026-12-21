@@ -1,0 +1,49 @@
+/* Fonts and background for the whole site (student and staff pages).
+   Delete the theme import in main.jsx and staff-main.jsx to turn all of this off. */
+
+:root {
+  --font-display: "Fraunces Variable", "Iowan Old Style", Georgia, serif;
+  --font-body: "Figtree Variable", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font-body);
+}
+
+/* The staff pages set their own font and variables, so they need their own override */
+body .staff-app {
+  --font-display: "Fraunces Variable", "Iowan Old Style", Georgia, serif;
+  font-family: var(--font-body);
+}
+
+body :where(button, input, select, textarea) {
+  font-family: inherit;
+}
+
+/* ---------- Background ---------- */
+html {
+  background-color: #f8f3f4;
+  background-image:
+    /* very light paper grain */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.05'/%3E%3C/svg%3E"),
+    /* gold glow, top left */
+    radial-gradient(1100px 620px at 4% -10%, rgb(180 146 80 / 18%), transparent 62%),
+    /* maroon glow, top right */
+    radial-gradient(900px 700px at 104% 2%, rgb(117 36 58 / 12%), transparent 58%),
+    /* gold glow, bottom */
+    radial-gradient(900px 600px at 55% 115%, rgb(180 146 80 / 12%), transparent 62%);
+  background-attachment: fixed;
+}
+
+/* The page containers are see-through, so the background above shows */
+body,
+body:has(.staff-app),
+body .library-app,
+body .staff-app {
+  background: transparent;
+}
+
+/* ---------- Headings ---------- */
+.page-title,
+.staff-content h1 {
+  font-weight: 560;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}

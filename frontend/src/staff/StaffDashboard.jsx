@@ -43,6 +43,16 @@ const NAVIGATION = [
   ['usage', '▨', 'Usage Reports'],
 ];
 
+const TAB_LEAD = {
+  reservations: 'Every booking, filtered by date or status, plus walk-ins for students without a booking.',
+  checkin: 'Scan a student’s QR code or type the booking reference to check them in and out.',
+  rooms: 'Switch rooms in and out of maintenance. Existing bookings are not cancelled.',
+  waitlist: 'Students waiting for a room. Offers go out automatically when a room frees up.',
+  extensions: 'Students asking for extra time. Approve only if nobody needs the room next.',
+  reports: 'Problems students reported after using a room, with the AI’s classification.',
+  analyzer: 'Reports the AI could not classify with confidence, waiting for your decision.',
+};
+
 const STATUS_LABELS = {
   confirmed: 'Confirmed', held: 'Held', checked_in: 'Checked In', checked_out: 'Checked Out',
   cancelled: 'Cancelled', no_show: 'No Show', waiting: 'Waiting', offered: 'Offered',
@@ -178,6 +188,14 @@ export default function StaffDashboard({ token, user }) {
     load();
   }, [load]);
 
+    // Pick up new reports, requests and bookings without pressing Refresh (only while the tab is visible)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
   // Extension requests arrive in the last 15 minutes of a booking, so keep the list fresh while it is open
   useEffect(() => {
     if (tab !== 'extensions') return undefined;
@@ -285,8 +303,7 @@ export default function StaffDashboard({ token, user }) {
           item.ai_suggestion?.category ??
           (CATEGORY_OPTIONS.some(([id]) => id === item.student_category) ? item.student_category : 'other'),
         severity: item.ai_suggestion?.severity ?? 'medium',
-        summary: item.ai_suggestion?.summary ?? '',
-        note: '',
+        summary: item.ai_suggestion?.summary ?? item.description.trim().slice(0, 200),        note: '',
       }
     );
   }
@@ -314,6 +331,14 @@ export default function StaffDashboard({ token, user }) {
     }),
     [data]
   );
+
+    // Numbers shown on the sidebar so staff can see what needs attention
+  const badges = {
+    waitlist: stats.waiting,
+    extensions: data.extensions.filter((x) => x.status === 'pending').length,
+    reports: stats.openReports,
+    analyzer: queue.pending_count,
+  };
 
   // Next student still to arrive (earliest confirmed booking today)
   const nextArrival = useMemo(
@@ -376,9 +401,7 @@ export default function StaffDashboard({ token, user }) {
               {id === 'extensions' && pendingExtensions > 0 && (
                 <em className="staff-nav-badge">{pendingExtensions}</em>
               )}
-              {id === 'analyzer' && queue.pending_count > 0 && (
-                <em className="staff-nav-badge">{queue.pending_count}</em>
-              )}
+              {badges[id] > 0 && <em className="staff-nav-badge">{badges[id]}</em>}
             </button>
           ))}
         </nav>
@@ -430,8 +453,7 @@ export default function StaffDashboard({ token, user }) {
               <p className="staff-lead">
                 {tab === 'dashboard'
                   ? `${now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Perpustakaan Sultanah Zanariah`
-                  : 'Manage reservations, keys, waiting lists and library facilities in one place.'}
-              </p>
+                  : TAB_LEAD[tab] ?? 'Manage reservations, keys, waiting lists and library facilities in one place.'}              </p>
             </div>
             <div className="staff-mode">
               <span className="staff-demo-indicator">Live data · connected to the library database</span>
@@ -862,18 +884,19 @@ export default function StaffDashboard({ token, user }) {
                         <p>
                           <strong>Student:</strong> {item.student_name} chose “{categoryLabel(item.student_category)}”
                         </p>
-                        <p>{item.description}</p>
-                        {item.image_url && (
+                        <p className="staff-quote">{item.description}</p>                        {item.image_url && (
                           <p><a href={item.image_url} target="_blank" rel="noreferrer">View photo</a></p>
                         )}
-                        <p className="staff-muted">
-                          {REASON_LABELS[item.reason] ?? item.reason}
-                          {item.ai_suggestion &&
-                            ` · AI suggested ${categoryLabel(item.ai_suggestion.category)} / ${item.ai_suggestion.severity} (${Math.round(item.ai_suggestion.confidence * 100)}% sure)`}
+                                                <p className="staff-review-reason">
+                          <span className="staff-reason-badge">{REASON_LABELS[item.reason] ?? item.reason}</span>
+                          {item.ai_suggestion && (
+                            <span className="staff-muted">
+                              AI suggested {categoryLabel(item.ai_suggestion.category)} / {item.ai_suggestion.severity} ({Math.round(item.ai_suggestion.confidence * 100)}% sure)
+                            </span>
+                          )}
                         </p>
 
-                        <div className="staff-form-grid">
-                          <label>
+                        <div className="staff-form-grid staff-review-form">                          <label>
                             Category
                             <select
                               className="staff-input"
