@@ -38,7 +38,7 @@ class StaffDeskController extends Controller
         $dayStart = Carbon::now(self::TZ)->startOfDay();
         $dayEnd = $dayStart->copy()->endOfDay();
 
-        $bookings = Booking::with(['room', 'user', 'checkins'])
+        $bookings = Booking::with(['room', 'user', 'checkins.checkInStaff:id,name', 'checkins.checkOutStaff:id,name'])
             ->overlapping($dayStart->copy()->setTimezone($appTz), $dayEnd->copy()->setTimezone($appTz))
             ->orderBy('start_at')->orderBy('id')
             ->get();
@@ -518,7 +518,8 @@ class StaffDeskController extends Controller
             'status' => $b->status,
             'qr_state' => $this->qr->state($b),
             'check_in_deadline' => $this->qr->checkInDeadline($b)->setTimezone(self::TZ)->format('H:i'),
-            ...$this->qr->times($b),
+            'is_closure' => $b->user?->role === 'staff',
+            ...$this->qr->keyRecord($b),
         ];
     }
 }
