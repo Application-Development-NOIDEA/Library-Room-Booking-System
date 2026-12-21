@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReservationsPanel from './ReservationsPanel';
 import ScanDesk from './ScanDesk';
+import KeyRecord from './KeyRecord';
 import ReportAnalyzer from './ReportAnalyzer';
 import UsageReports from './UsageReports';
 import { staffApi } from './staffService';
@@ -103,12 +104,13 @@ function BookingTable({ bookings, onSelect }) {
             <th>Room</th>
             <th>Time</th>
             <th>Status</th>
+            <th>Key record</th>
             <th>Action</th>
           </tr>
         </thead>
         <tbody>
           {bookings.length === 0 ? (
-            <tr><td colSpan={5}>No bookings for today.</td></tr>
+            <tr><td colSpan={6}>No bookings for today.</td></tr>
           ) : (
             bookings.map((b) => (
               <tr key={b.id}>
@@ -119,6 +121,7 @@ function BookingTable({ bookings, onSelect }) {
                 <td>{b.room_code}</td>
                 <td>{b.start_time}–{b.end_time}</td>
                 <td><span className={statusClass(b.status)}>{label(b.status)}</span></td>
+                <td><KeyRecord booking={b} /></td>
                 <td>
                   <button className="staff-mini-button" type="button" onClick={() => onSelect(b)}>
                     Open
