@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { listStaffBookings, staffApi, staffManageApi } from './staffService';
 import './ReservationsPanel.css';
+import KeyRecord from './KeyRecord';
 
 const STATUSES = [
   ['', 'All statuses'],
@@ -265,6 +266,7 @@ export default function ReservationsPanel({ token }) {
               <th>Date</th>
               <th>Time</th>
               <th>Status</th>
+              <th>Key record</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -287,6 +289,7 @@ export default function ReservationsPanel({ token }) {
                       {b.is_closure ? 'Closed' : b.status_label}
                     </span>
                   </td>
+                  <td><KeyRecord booking={b} /></td>
                   <td>
                     {cancelling?.id === b.id ? (
                       <div className="res-cancel">
@@ -332,7 +335,7 @@ export default function ReservationsPanel({ token }) {
                 </tr>
               ))
             ) : (
-              <tr><td colSpan={6}>{loading ? 'Loading…' : 'No reservations match these filters.'}</td></tr>
+              <tr><td colSpan={7}>{loading ? 'Loading…' : 'No reservations match these filters.'}</td></tr>
             )}
           </tbody>
         </table>
