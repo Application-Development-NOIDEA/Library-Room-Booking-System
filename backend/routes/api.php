@@ -17,6 +17,7 @@ use App\Http\Controllers\UsageReportController;
 use App\Http\Controllers\StaffManageController;
 use App\Http\Controllers\StudentDashboardController;
 use App\Http\Controllers\WaitingListController;
+use App\Http\Controllers\StaffIssueInsightsController;
 use App\Http\Controllers\StaffIssueReviewController;
 use App\Http\Controllers\StaffReportSummaryController;
 use App\Http\Controllers\StaffDeskController;
@@ -118,6 +119,9 @@ Route::middleware(['auth:sanctum', 'role:staff'])->prefix('staff')->group(functi
 // AI review queue
     Route::get('/issue-reports/review', [StaffIssueReviewController::class, 'index']);
     Route::post('/issue-reports/{report}/review', [StaffIssueReviewController::class, 'review'])->whereNumber('report');
+
+    // Frequent issues by room and category + dashboard widgets (KAN-40, KAN-42)
+    Route::get('/issue-insights', StaffIssueInsightsController::class);
 
     // AI Report Analyzer (period summaries)
     Route::get('/report-summaries', [StaffReportSummaryController::class, 'index']);

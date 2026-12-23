@@ -3,6 +3,7 @@ import ReservationsPanel from './ReservationsPanel';
 import ScanDesk from './ScanDesk';
 import ReportAnalyzer from './ReportAnalyzer';
 import UsageReports from './UsageReports';
+import { FrequentIssues, IssueWidgets } from './IssueInsights';
 import { staffApi } from './staffService';
 import { tokenStore } from '../auth/authService';
 import './StaffDashboard.css';
@@ -158,6 +159,8 @@ export default function StaffDashboard({ token, user }) {
   const [summary, setSummary] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [now, setNow] = useState(new Date());
+  const [refreshKey, setRefreshKey] = useState(0); // bumps after each refresh so the issue widgets reload too
+  const [reportFilter, setReportFilter] = useState(null); // { room_id, room_code, category, label } from Frequent issues
 
   const pendingExtensions = data.extensions.filter((x) => x.status === 'pending').length;
 
@@ -176,6 +179,7 @@ export default function StaffDashboard({ token, user }) {
       ]);
       setData(snapshot);
       setQueue(reviewQueue);
+      setRefreshKey((k) => k + 1);
       setLoadError('');
     } catch (err) {
       setLoadError(err.message);
@@ -360,6 +364,16 @@ export default function StaffDashboard({ token, user }) {
     });
     return Object.values(groups);
   }, [data.rooms]);
+
+  // Issue Reports table, optionally narrowed to one room + problem picked in "Frequent issues"
+  const shownReports = reportFilter
+    ? data.reports.filter((r) => r.room_id === reportFilter.room_id && r.category_key === reportFilter.category)
+    : data.reports;
+
+  function showHotspot(h) {
+    setReportFilter({ room_id: h.room_id, room_code: h.room_code, category: h.category, label: h.label });
+    go('reports');
+  }
 
   const tabName = NAVIGATION.find(([id]) => id === tab)?.[2] ?? 'Dashboard';
   const initials = (user?.name || 'Library Staff').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
@@ -576,6 +590,8 @@ export default function StaffDashboard({ token, user }) {
                   </section>
                 </div>
               </div>
+
+              <IssueWidgets token={token} refreshKey={refreshKey} onGo={go} onPickHotspot={showHotspot} />
             </>
           )}
 
@@ -790,8 +806,17 @@ export default function StaffDashboard({ token, user }) {
 
           {/* ISSUE REPORTS */}
           {tab === 'reports' && (
+            <>
+            <FrequentIssues token={token} refreshKey={refreshKey} filter={reportFilter} onFilter={setReportFilter} />
             <section className="staff-panel">
               <h2>Student Facility Issue Reports</h2>
+
+              {reportFilter && (
+                <p className="ii-filter" role="status">
+                  Showing {reportFilter.room_code} · {reportFilter.label} ({shownReports.length})
+                  <button type="button" onClick={() => setReportFilter(null)} aria-label="Show all reports">×</button>
+                </p>
+              )}
 
               <div className="staff-table-scroll">
                 <table className="staff-table">
@@ -808,8 +833,8 @@ export default function StaffDashboard({ token, user }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.reports.length ? (
-                      data.reports.map((report) => (
+                    {shownReports.length ? (
+                      shownReports.map((report) => (
                         <tr key={report.id}>
                           <td>{report.reference}</td>
                           <td>{report.room}</td>
@@ -852,12 +877,13 @@ export default function StaffDashboard({ token, user }) {
                         </tr>
                       ))
                     ) : (
-                      <tr><td colSpan={8}>No issue reports yet.</td></tr>
+                      <tr><td colSpan={8}>{reportFilter ? 'None of the latest 100 reports match.' : 'No issue reports yet.'}</td></tr>
                     )}
                   </tbody>
                 </table>
               </div>
             </section>
+            </>
           )}
 
           {/* REPORT ANALYZER + REVIEW QUEUE */}
