@@ -88,7 +88,7 @@ class RoomProblems
     }
 
     /** The AI's or staff's category once accepted/reviewed, otherwise the student's. */
-    private function categoryOf(IssueReport $report): string
+    public function categoryOf(IssueReport $report): string
     {
         $a = $report->analysis;
         if ($a && $a->state !== IssueReportAnalysis::STATE_NEEDS_REVIEW) {
@@ -98,7 +98,8 @@ class RoomProblems
         return $report->issue_category;
     }
 
-    private function severityOf(IssueReport $report): ?string
+    /** The AI's or staff's severity once accepted/reviewed, otherwise null. */
+    public function severityOf(IssueReport $report): ?string
     {
         $a = $report->analysis;
         if ($a && $a->state !== IssueReportAnalysis::STATE_NEEDS_REVIEW) {

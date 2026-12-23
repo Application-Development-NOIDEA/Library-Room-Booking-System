@@ -10,6 +10,7 @@ use App\Models\Room;
 use App\Models\User;
 use App\Models\WaitingList;
 use App\Services\QR\BookingQrService;
+use App\Services\RoomProblems;
 use App\Services\WaitingListService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,7 +33,7 @@ class StaffDeskController extends Controller
     /* ------------------------------------------------------------------
      | GET /api/staff/dashboard
      * ------------------------------------------------------------------ */
-    public function dashboard(): JsonResponse
+    public function dashboard(RoomProblems $problems): JsonResponse
     {
         $appTz = config('app.timezone');
         $dayStart = Carbon::now(self::TZ)->startOfDay();
@@ -106,6 +107,9 @@ class StaffDeskController extends Controller
                 'room' => $r->room?->room_code,
                 'student' => $r->user?->name,
                 'category' => Str::headline($r->issue_category),
+                // Category used by "Frequent issues" (AI/staff answer once trusted), for filtering the table
+                'category_key' => $problems->categoryOf($r),
+                'room_id' => $r->room_id,
                 'description' => $r->description,
                 'image_url' => $r->image_path ? Storage::disk('public')->url($r->image_path) : null,
                 'status' => $r->status,
