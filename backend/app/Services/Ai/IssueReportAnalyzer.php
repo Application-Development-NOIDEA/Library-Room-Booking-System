@@ -57,8 +57,7 @@ class IssueReportAnalyzer
         } catch (Throwable $e) {
             Log::warning('AI could not analyse an issue report', [
                 'issue_report_id' => $report->id,
-                'error' => $e->getMessage(),
-            ]);
+                'error' => AiSecurity::redact($e->getMessage()),            ]);
 
             return $this->needsReview(IssueReportAnalysis::REASON_AI_ERROR);
         }

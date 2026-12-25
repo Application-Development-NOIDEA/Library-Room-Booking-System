@@ -19,6 +19,7 @@ class GeminiClient implements AiClient
         $model = config('services.gemini.model');
 
         $response = Http::withHeaders(['x-goog-api-key' => $key])
+            ->connectTimeout(5)
             ->timeout(20)
             ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent", [
                 'contents' => [['parts' => [['text' => AiPrompt::forReport($report)]]]],

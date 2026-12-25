@@ -152,7 +152,7 @@ class ReportSummarizer
             }
             Log::warning('AI gave an invalid report summary; using the rule-based one.');
         } catch (Throwable $e) {
-            Log::warning('AI could not write the report summary; using the rule-based one.', ['error' => $e->getMessage()]);
+            Log::warning('AI could not write the report summary; using the rule-based one.', ['error' => AiSecurity::redact($e->getMessage())]);
         }
 
         return $this->fallback($stats, $start, $end) + ['source' => AiReportSummary::SOURCE_FALLBACK];
@@ -175,8 +175,7 @@ class ReportSummarizer
             $r->room?->room_code ?? 'Unknown',
             $this->categoryOf($r),
             $this->severityOf($r) ?? 'unrated',
-            Str::limit(preg_replace('/\s+/', ' ', (string) $r->description), 200)
-        ))->implode("\n");
+            AiSecurity::clean((string) $r->description, 200)        ))->implode("\n");
 
         return <<<PROMPT
 You help library staff at Perpustakaan Sultanah Zanariah (UTM) look after their bookable study rooms.
