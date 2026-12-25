@@ -43,6 +43,14 @@ class FakeSummaryClient implements SummaryAiClient
     }
 }
 
+class FailingSummaryClient implements SummaryAiClient
+{
+    public function summarize(string $prompt): string
+    {
+        throw new RuntimeException('AI service is unavailable');
+    }
+}
+
 function rsFakeAi(string $answer): FakeSummaryClient
 {
     $fake = new FakeSummaryClient($answer);
@@ -107,6 +115,10 @@ test('only staff can use the report analyzer', function () {
 });
 
 test('without an AI, the summary is written from the counts', function () {
+    app()->instance(
+        SummaryAiClient::class,
+        new FailingSummaryClient()
+    );
     rsReport('DISC-01', 'lighting', '2026-11-10 10:00');
     rsReport('DISC-01', 'lighting', '2026-11-12 10:00');
     rsReport('DISC-02', 'wifi', '2026-11-20 10:00', 'resolved');
