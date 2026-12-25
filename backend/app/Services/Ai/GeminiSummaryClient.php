@@ -18,6 +18,7 @@ class GeminiSummaryClient implements SummaryAiClient
         $model = config('services.gemini.model');
 
         $response = Http::withHeaders(['x-goog-api-key' => $key])
+            ->connectTimeout(5)
             ->timeout(30)
             ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent", [
                 'contents' => [['parts' => [['text' => $prompt]]]],
