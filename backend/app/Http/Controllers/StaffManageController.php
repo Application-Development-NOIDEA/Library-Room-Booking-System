@@ -148,23 +148,35 @@ class StaffManageController extends Controller
     {
         $data = $request->validate(['reason' => ['nullable', 'string', 'max:200']]);
 
-        if ($this->isClosure($booking)) {
-            return $this->fail('This is a room closure. Use Reopen instead.');
-        }
-        if (! in_array($booking->status, [Booking::STATUS_HELD, Booking::STATUS_CONFIRMED], true)) {
-            return $this->fail('Only confirmed bookings can be cancelled. Check the student out instead.');
-        }
-        if ($booking->end_at->lessThanOrEqualTo(now())) {
-            return $this->fail('This booking has already ended.');
+        $result = DB::transaction(function () use ($booking, $data) {
+            $current = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            if ($this->isClosure($current)) {
+                return 'This is a room closure. Use Reopen instead.';
+            }
+            if (! in_array($current->status, [Booking::STATUS_HELD, Booking::STATUS_CONFIRMED], true)) {
+                return 'Only confirmed bookings can be cancelled. Check the student out instead.';
+            }
+            if ($current->end_at->lessThanOrEqualTo(now())) {
+                return 'This booking has already ended.';
+            }
+
+            $current->status = Booking::STATUS_CANCELLED;
+            $current->save();
+
+            $reason = trim((string) ($data['reason'] ?? ''));
+            $this->tell($current->user_id, 'booking_cancelled_by_staff',
+                "Library staff cancelled your booking for {$current->room?->room_name} on {$this->when($current)}."
+                .($reason !== '' ? " Reason: {$reason}" : ''));
+
+            return $current;
+        });
+
+        if (is_string($result)) {
+            return $this->fail($result);
         }
 
-        $booking->status = Booking::STATUS_CANCELLED;
-        $booking->save();
-
-        $reason = trim((string) ($data['reason'] ?? ''));
-        $this->tell($booking->user_id, 'booking_cancelled_by_staff',
-            "Library staff cancelled your booking for {$booking->room?->room_name} on {$this->when($booking)}."
-            .($reason !== '' ? " Reason: {$reason}" : ''));
+        $booking = $result;
 
         app(WaitingListService::class)->offerFreeRooms();
 

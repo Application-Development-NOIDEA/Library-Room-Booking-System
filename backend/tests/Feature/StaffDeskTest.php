@@ -221,7 +221,7 @@ test('check-out only works for students who are checked in', function () {
     expect($booking->fresh()->status)->toBe('confirmed');
 });
 
-test('a no-show can only be marked after the booking has started', function () {
+test('a no-show can only be marked after the 15-minute grace period', function () {
     $room = sdRoom();
     $student = sdUser('student');
     $future = sdBooking($room, $student, 10, 130);
@@ -229,8 +229,14 @@ test('a no-show can only be marked after the booking has started', function () {
     Sanctum::actingAs(sdUser('staff'));
 
     test()->postJson("/api/staff/bookings/{$future->id}/no-show")->assertStatus(422);
+    test()->postJson("/api/staff/bookings/{$started->id}/no-show")->assertStatus(422);
+    expect($started->fresh()->status)->toBe('confirmed');
+
+    Carbon::setTestNow(now()->addMinutes(10));
+    test()->postJson("/api/staff/bookings/{$started->id}/check-in")->assertStatus(422);
     test()->postJson("/api/staff/bookings/{$started->id}/no-show")
         ->assertOk()->assertJsonPath('booking.status', 'no_show');
+    test()->postJson("/api/staff/bookings/{$started->id}/no-show")->assertStatus(422);
 });
 
 test('a walk-in is created, and checked in when it starts now', function () {
