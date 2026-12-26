@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Booking;
+use App\Services\QR\BookingQrService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -25,7 +26,7 @@ class StaffBookingController extends Controller
      * GET /api/staff/bookings?date=YYYY-MM-DD&all=1&status=confirmed
      * Defaults to today's reservations. all=1 ignores the date (latest 300).
      */
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, BookingQrService $qr): JsonResponse
     {
         $data = $request->validate([
             'date'   => ['nullable', 'date_format:Y-m-d'],
@@ -33,7 +34,7 @@ class StaffBookingController extends Controller
             'status' => ['nullable', 'in:'.implode(',', array_keys(self::STATUS_LABELS))],
         ]);
 
-        $query = Booking::with(['room', 'user']);
+        $query = Booking::with(['room', 'user', 'checkins.checkInStaff:id,name', 'checkins.checkOutStaff:id,name']);
 
         if ($request->boolean('all')) {
             $query->orderByDesc('start_at')->limit(300);
@@ -53,7 +54,7 @@ class StaffBookingController extends Controller
             $query->where('status', $data['status']);
         }
 
-        $rows = $query->get()->map(function (Booking $b) {
+        $rows = $query->get()->map(function (Booking $b) use ($qr) {
             $start = $b->start_at->copy()->setTimezone(self::TZ);
             $end = $b->end_at->copy()->setTimezone(self::TZ);
             $type = $b->room?->room_type;
@@ -73,6 +74,7 @@ class StaffBookingController extends Controller
                 'status'       => $b->status,
                 'status_label' => self::STATUS_LABELS[$b->status] ?? $b->status,
                 'is_closure'   => $b->user?->role === 'staff',
+                ...$qr->keyRecord($b),
             ];
         })->values();
 

@@ -133,6 +133,64 @@ test('staff can check a student in and out, and it is recorded', function () {
     expect($checkin->fresh()->checked_out_at)->not->toBeNull();
 });
 
+
+test('QR scans record the key handover and return for staff dashboards', function () {
+    $booking = sdBooking(sdRoom(), sdUser('student'), -5, 115);
+    $releaseStaff = sdUser('staff');
+    $returnStaff = sdUser('staff');
+    $releaseStaff->update(['name' => 'Release Staff']);
+    $returnStaff->update(['name' => 'Return Staff']);
+    $token = app(\App\Services\QR\BookingQrService::class)->issue($booking);
+
+    Sanctum::actingAs($releaseStaff);
+    test()->getJson('/api/staff/dashboard')->assertOk()
+        ->assertJsonPath('bookings.0.key_status', 'not_collected')
+        ->assertJsonPath('bookings.0.checked_out_at', null);
+    test()->postJson('/api/staff/bookings/scan', ['query' => $token])->assertOk()
+        ->assertJsonPath('booking.key_status', 'collected')
+        ->assertJsonPath('booking.checked_in_at', '2026-11-16T10:00:00+08:00')
+        ->assertJsonPath('booking.checked_in_by', $releaseStaff->id)
+        ->assertJsonPath('booking.checked_in_by_name', 'Release Staff')
+        ->assertJsonPath('booking.checked_out_at', null);
+
+    foreach (['/api/staff/dashboard', '/api/staff/bookings?date=2026-11-16'] as $url) {
+        test()->getJson($url)->assertOk()
+            ->assertJsonPath('bookings.0.key_status', 'collected')
+            ->assertJsonPath('bookings.0.checked_in_by_name', 'Release Staff')
+            ->assertJsonPath('bookings.0.checked_out_at', null);
+    }
+
+    Sanctum::actingAs($booking->user);
+    test()->getJson("/api/bookings/{$booking->id}/qr/status")->assertOk()
+        ->assertJsonMissingPath('checked_in_by')
+        ->assertJsonMissingPath('checked_in_by_name')
+        ->assertJsonMissingPath('checked_out_by')
+        ->assertJsonMissingPath('checked_out_by_name');
+
+    Carbon::setTestNow(Carbon::create(2026, 11, 16, 2, 45, 0, 'UTC'));
+    Sanctum::actingAs($returnStaff);
+    test()->postJson('/api/staff/bookings/scan', ['query' => $token])->assertOk()
+        ->assertJsonPath('booking.key_status', 'returned')
+        ->assertJsonPath('booking.checked_out_at', '2026-11-16T10:45:00+08:00')
+        ->assertJsonPath('booking.checked_out_by', $returnStaff->id)
+        ->assertJsonPath('booking.checked_out_by_name', 'Return Staff');
+
+    foreach (['/api/staff/dashboard', '/api/staff/bookings?date=2026-11-16'] as $url) {
+        test()->getJson($url)->assertOk()
+            ->assertJsonPath('bookings.0.key_status', 'returned')
+            ->assertJsonPath('bookings.0.checked_in_at', '2026-11-16T10:00:00+08:00')
+            ->assertJsonPath('bookings.0.checked_in_by_name', 'Release Staff')
+            ->assertJsonPath('bookings.0.checked_out_at', '2026-11-16T10:45:00+08:00')
+            ->assertJsonPath('bookings.0.checked_out_by_name', 'Return Staff');
+    }
+
+    test()->postJson('/api/staff/bookings/scan', ['query' => $token])->assertNotFound();
+
+    $checkin = BookingCheckin::where('booking_id', $booking->id)->sole();
+    expect($checkin->checked_in_by)->toBe($releaseStaff->id);
+    expect($checkin->checked_out_by)->toBe($returnStaff->id);
+});
+
 test('check-in is refused when it should not be allowed', function () {
     $room = sdRoom();
     $student = sdUser('student');

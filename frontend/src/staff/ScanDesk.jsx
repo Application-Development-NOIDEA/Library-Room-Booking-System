@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import CameraQrScanner from './CameraQrScanner';
 import { staffApi } from './staffService';
 import './ScanDesk.css';
+import KeyRecord from './KeyRecord';
 
 /*
  * The QR / Check-in Desk.
@@ -88,7 +89,7 @@ function messageFor(kind, booking, serverMessage) {
   switch (kind) {
     case 'checked_in':
     case 'manual_in':
-      return `${b.student} can go to ${b.room_name}. The booking ends at ${b.end_time}; scan the same QR when they leave.`;
+      return `${b.student} can go to ${b.room_name}. The booking ends at ${b.end_time}; scan the same QR when they return the key.`;
     case 'checked_out':
     case 'manual_out': {
       const used = b.checked_in_at && b.checked_out_at
@@ -169,8 +170,7 @@ function BookingDetails({ booking: b }) {
       <div><dt>Date</dt><dd>{dayOf(b.date)}</dd></div>
       <div><dt>Time</dt><dd>{b.start_time} – {b.end_time}</dd></div>
       <div><dt>Status</dt><dd><span className={statusClass(b.status)}>{label(b.status)}</span></dd></div>
-      {b.checked_in_at && <div><dt>Checked in</dt><dd>{clockOf(b.checked_in_at)}</dd></div>}
-      {b.checked_out_at && <div><dt>Checked out</dt><dd>{clockOf(b.checked_out_at)}</dd></div>}
+      <div><dt>Key record</dt><dd><KeyRecord booking={b} /></dd></div>
       {b.status === 'confirmed' && <div><dt>Check in by</dt><dd>{whenOf(deadline)}</dd></div>}
     </dl>
   );
@@ -290,7 +290,7 @@ export default function ScanDesk({ token, onChanged, initialBooking = null }) {
       <h2>QR Check-in / Check-out</h2>
       <p className="staff-muted">
         Scan the student&apos;s booking QR. The first scan checks them in, and scanning the same QR when they leave
-        checks them out. No buttons to press. Check-in opens 15 minutes before the start and closes 15 minutes after
+        checks them out and records the key return. Scan on check-in when handing over the key. Check-in opens 15 minutes before the start and closes 15 minutes after
         it; after that the QR expires and the booking is cancelled automatically.
       </p>
 
