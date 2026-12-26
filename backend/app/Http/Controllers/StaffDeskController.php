@@ -242,12 +242,21 @@ class StaffDeskController extends Controller
             if ($b->status !== Booking::STATUS_CONFIRMED) {
                 return 'Only confirmed bookings can be marked as no-show.';
             }
-            if ($now->lessThan($b->start_at)) {
-                return 'This booking has not started yet.';
+            if ($now->lessThan($b->start_at->copy()->addMinutes(WaitingListService::CHECK_IN_GRACE_MINUTES))) {
+                return 'A booking can only be marked as no-show after the 15-minute check-in grace period.';
             }
 
             $b->status = Booking::STATUS_NO_SHOW;
             $b->save();
+
+            $b->loadMissing('room');
+            \App\Models\UserNotification::create([
+                'user_id' => $b->user_id,
+                'message_type' => 'booking_no_show',
+                'message' => "Library staff marked your booking for {$b->room?->room_name} as a no-show, so the room was released.",
+                'delivered_at' => $now,
+                'status' => 'sent',
+            ]);
 
             return null;
         });
@@ -259,15 +268,6 @@ class StaffDeskController extends Controller
         Log::info('Booking marked as no-show by staff', [
             'booking_id' => $booking->id,
             'staff_id' => $request->user()->id,
-        ]);
-
-        $booking->loadMissing('room');
-        \App\Models\UserNotification::create([
-            'user_id' => $booking->user_id,
-            'message_type' => 'booking_no_show',
-            'message' => "Library staff marked your booking for {$booking->room?->room_name} as a no-show, so the room was released.",
-            'delivered_at' => now(),
-            'status' => 'sent',
         ]);
 
         // The freed room goes to the next student on the waiting list.

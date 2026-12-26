@@ -86,6 +86,9 @@ class BookingQrService
             if ($now->greaterThanOrEqualTo($b->end_at)) {
                 return 'This booking has already ended.';
             }
+            if ($now->greaterThanOrEqualTo($this->checkInDeadline($b))) {
+                return 'The 15-minute check-in grace period has ended.';
+            }
 
             $b->status = Booking::STATUS_CHECKED_IN;
             $b->save();

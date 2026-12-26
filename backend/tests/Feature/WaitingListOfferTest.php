@@ -5,6 +5,8 @@ use App\Models\Room;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Models\WaitingList;
+use App\Models\WaitingListOffer;
+use App\Services\WaitingListService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;
@@ -72,7 +74,17 @@ test('staff marking a no-show offers the room straight away and tells both stude
 
     woAt('10:05');
     Sanctum::actingAs(woUser('Staff', 'staff'));
+    test()->postJson("/api/staff/bookings/{$late->id}/no-show")->assertStatus(422);
+    expect($entry->fresh()->status)->toBe('waiting');
+    expect($late->fresh()->status)->toBe('confirmed');
+
+    woAt('10:15');
     test()->postJson("/api/staff/bookings/{$late->id}/no-show")->assertOk();
+    test()->postJson("/api/staff/bookings/{$late->id}/no-show")->assertStatus(422);
+    expect(app(WaitingListService::class)->process()['no_shows'])->toBe(0);
+    expect(WaitingListOffer::count())->toBe(1);
+    expect(UserNotification::where('message_type', 'waiting_list_offer')->count())->toBe(1);
+    expect(UserNotification::where('message_type', 'booking_no_show')->count())->toBe(1);
 
     expect($entry->fresh()->status)->toBe('offered');
     expect(Booking::where('user_id', $aina->id)->sole()->status)->toBe('held');
@@ -140,4 +152,75 @@ test('the next student accepts the freed room and it becomes their confirmed boo
 
     expect($entry->fresh()->status)->toBe('fulfilled');
     expect(Booking::where('user_id', $aina->id)->sole()->status)->toBe('confirmed');
+});
+
+/* KAN-33: repeated release requests must not produce duplicate offers. */
+test('KAN-33 cancellation triggers one offer even when retried', function (string $actor) {
+    $first = woBooking(woUser('Owner'), 'DISC-01', '10:00', '12:00');
+    woBooking(woUser('Other'), 'DISC-02', '10:00', '12:00');
+    $firstEntry = woQueue(woUser('First queued'), 30);
+    $secondEntry = woQueue(woUser('Second queued'), 10);
+    $staff = woUser('Staff', 'staff');
+
+    $url = $actor === 'staff'
+        ? "/api/staff/bookings/{$first->id}/cancel"
+        : "/api/bookings/{$first->id}/cancel";
+    Sanctum::actingAs($actor === 'staff' ? $staff : $first->user);
+
+    test()->postJson($url)->assertOk();
+    expect($first->fresh()->status)->toBe('cancelled');
+    expect($firstEntry->fresh()->status)->toBe('offered');
+    expect($secondEntry->fresh()->status)->toBe('waiting');
+
+    // Repeat the same request, then try through the other endpoint too.
+    test()->postJson($url)->assertStatus(422);
+    Sanctum::actingAs($actor === 'staff' ? $first->user : $staff);
+    $otherUrl = $actor === 'staff'
+        ? "/api/bookings/{$first->id}/cancel"
+        : "/api/staff/bookings/{$first->id}/cancel";
+    test()->postJson($otherUrl)->assertStatus(422);
+
+    expect(app(WaitingListService::class)->process()['offers'])->toBe(0);
+    expect(WaitingListOffer::count())->toBe(1);
+    expect(Booking::where('status', 'held')->count())->toBe(1);
+    expect(UserNotification::where('message_type', 'waiting_list_offer')->count())->toBe(1);
+    expect(UserNotification::where('message_type', 'booking_cancelled_by_staff')->count())
+        ->toBe($actor === 'staff' ? 1 : 0);
+    expect(WaitingListOffer::first()->booking->room_id)->toBe($first->room_id);
+})->with(['student', 'staff']);
+
+test('KAN-33 scheduler releases a no-show once at the 15-minute boundary', function () {
+    $late = woBooking(woUser('Late'), 'DISC-01', '10:00', '12:00');
+    $onTime = woBooking(woUser('Other'), 'DISC-02', '10:00', '12:00', 'checked_in');
+    $firstEntry = woQueue(woUser('First queued'), 30);
+    $secondEntry = woQueue(woUser('Second queued'), 10);
+
+    woAt('10:14');
+    test()->artisan('waiting-list:process')
+        ->expectsOutput('No-shows: 0 · Expired offers: 0 · Expired requests: 0 · New offers: 0')
+        ->assertSuccessful();
+    expect($late->fresh()->status)->toBe('confirmed');
+    expect($firstEntry->fresh()->status)->toBe('waiting');
+
+    woAt('10:15');
+    test()->artisan('waiting-list:process')
+        ->expectsOutput('No-shows: 1 · Expired offers: 0 · Expired requests: 0 · New offers: 1')
+        ->assertSuccessful();
+    expect($late->fresh()->status)->toBe('no_show');
+    expect($onTime->fresh()->status)->toBe('checked_in');
+    expect($firstEntry->fresh()->status)->toBe('offered');
+    expect($secondEntry->fresh()->status)->toBe('waiting');
+
+    woAt('10:16');
+    test()->artisan('waiting-list:process')
+        ->expectsOutput('No-shows: 0 · Expired offers: 0 · Expired requests: 0 · New offers: 0')
+        ->assertSuccessful();
+    Sanctum::actingAs(woUser('Staff', 'staff'));
+    test()->postJson("/api/staff/bookings/{$late->id}/no-show")->assertStatus(422);
+
+    expect(WaitingListOffer::count())->toBe(1);
+    expect(WaitingListOffer::first()->booking->room_id)->toBe($late->room_id);
+    expect(Booking::where('status', 'held')->count())->toBe(1);
+    expect(UserNotification::where('message_type', 'booking_no_show')->count())->toBe(1);
+    expect(UserNotification::where('message_type', 'waiting_list_offer')->count())->toBe(1);
 });
