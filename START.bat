@@ -3,6 +3,11 @@ setlocal EnableExtensions
 title Library Room Booking System - Launcher
 cd /d "%~dp0"
 
+REM Prioritize Laravel Herd PHP
+if exist "%USERPROFILE%\.config\herd\bin\php85\php.exe" (
+  set "PATH=%USERPROFILE%\.config\herd\bin\php85;%PATH%"
+)
+
 echo ==========================================
 echo   Library Room Booking System - Launcher
 echo ==========================================
@@ -32,6 +37,17 @@ if errorlevel 1 (
   echo [ERROR] PHP not found. Install PHP 8.3+ and add it to PATH.
   goto :error
 )
+
+php -r "exit(version_compare(PHP_VERSION, '8.4.1', '>=') ? 0 : 1);"
+if errorlevel 1 (
+  echo [ERROR] PHP version 8.4.1 or higher is required.
+  php -v
+  goto :error
+)
+
+echo [INFO] Using PHP:
+php -v
+
 where composer >nul 2>&1
 if errorlevel 1 (
   echo [ERROR] Composer not found. Install Composer and add it to PATH.
