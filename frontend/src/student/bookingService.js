@@ -45,9 +45,34 @@ async function request(path, { method = "GET", token, body } = {}) {
   return data;
 }
 
+const pendingGetRequests = new Map();
+
+function sharedGet(path, token) {
+  const key = JSON.stringify([token, path]);
+
+  if (pendingGetRequests.has(key)) {
+    return pendingGetRequests.get(key);
+  }
+
+  const pending = request(path, { token }).finally(() => {
+    pendingGetRequests.delete(key);
+  });
+
+  pendingGetRequests.set(key, pending);
+
+  return pending;
+}
+
 export function getAvailability(token, roomType, date, duration) {
-  const query = new URLSearchParams({ date, ...(duration ? { duration: String(duration) } : {}) });
-  return request(`/rooms/${encodeURIComponent(roomType)}/availability?${query}`, { token });
+  const query = new URLSearchParams({
+    date,
+    ...(duration ? { duration: String(duration) } : {}),
+  });
+
+  return sharedGet(
+    `/rooms/${encodeURIComponent(roomType)}/availability?${query}`,
+    token
+  );
 }
 
 export async function createBooking(token, { roomType, date, startTime, duration }) {
@@ -60,7 +85,9 @@ export async function createBooking(token, { roomType, date, startTime, duration
 }
 
 export async function listMyBookings(token) {
-  return (await request("/bookings/mine", { token })).bookings ?? [];
+  const data = await sharedGet("/bookings/mine", token);
+
+  return data.bookings ?? [];
 }
 
 export async function cancelBooking(token, id) {
@@ -90,32 +117,29 @@ export function formatTimeRange(start, end) {
   return `${formatTime(start)} – ${formatTime(end)}`;
 }
 
-export async function getBookingQr(token, bookingId) {
-  const API_URL = (
-    import.meta.env.VITE_API_URL ||
-    "http://127.0.0.1:8000/api"
-  ).replace(/\/$/, "");
+// Reuse an in-progress QR request for the same user and booking.
+const pendingQrRequests = new Map();
 
-  const response = await fetch(
-    `${API_URL}/bookings/${bookingId}/qr`,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  );
+export function getBookingQr(token, bookingId) {
+  const key = JSON.stringify([token, bookingId]);
 
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(
-      data.message || "Could not generate booking QR code."
-    );
+  if (pendingQrRequests.has(key)) {
+    return pendingQrRequests.get(key);
   }
 
-  return data;
+  const pending = request(
+    `/bookings/${bookingId}/qr`,
+    {
+      method: "POST",
+      token,
+    }
+  ).finally(() => {
+    pendingQrRequests.delete(key);
+  });
+
+  pendingQrRequests.set(key, pending);
+
+  return pending;
 }
 
 /** Ask for more time on a booking. Throws with the reason if it can't be extended. */
