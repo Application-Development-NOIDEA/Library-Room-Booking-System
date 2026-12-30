@@ -6,6 +6,7 @@ use App\Services\AuditLogger;
 use Illuminate\Support\Facades\RateLimiter;
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -59,6 +60,7 @@ class AuthController extends Controller
         AuditLogger::record('login', $user);
 
         $token = $user->createToken('web')->plainTextToken;
+        AuditLogger::record('login', $user);
 
         return response()->json([
             'token' => $token,

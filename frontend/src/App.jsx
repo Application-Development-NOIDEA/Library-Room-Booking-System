@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import SharedLayout from "./components/SharedLayout";
+import LibraryChat from "./components/LibraryChat";
 import MyBookings from "./student/MyBookings";
 import WaitingList from "./student/WaitingList";
 import StudentDashboard from "./student/StudentDashboard";
@@ -46,7 +47,7 @@ function StaffRedirect() {
 }
 
 function AppContent() {
-  const { user, checking, logout } = useAuth();
+  const { user, token, checking, logout } = useAuth();
   const [authView, setAuthView] = useState(() => (readResetToken() !== null ? "reset" : "login"));
   const [resetToken, setResetToken] = useState(() => readResetToken() ?? "");
   const [notice, setNotice] = useState("");
@@ -102,7 +103,12 @@ function AppContent() {
   if (user.role === "staff") return <StaffRedirect />;
   if (user.role !== "student") return <UnsupportedRole onLogout={handleLogout} />;
 
-  return <StudentApp user={user} onLogout={handleLogout} />;
+  return (
+    <>
+      <StudentApp user={user} onLogout={handleLogout} />
+      <LibraryChat key={user.id} token={token} role="student" />
+    </>
+  );
 }
 
 /* ---------- The student side (only shown after login) ---------- */
