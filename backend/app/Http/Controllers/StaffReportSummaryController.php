@@ -54,7 +54,7 @@ class StaffReportSummaryController extends Controller
         return response()->json(['summary' => $this->payload($summary)], 201);
     }
 
-    private function payload(AiReportSummary $s): array
+    public function payload(AiReportSummary $s): array
     {
         $counts = $s->issue_counts ?? [];
         $label = fn (string $c) => $c === 'wifi' ? 'Wi-Fi' : Str::headline($c);

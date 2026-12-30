@@ -71,6 +71,8 @@ export const staffApi = {
   staffRequest(token, `/issue-reports/${id}/review`, { method: 'POST', body }),
   dashboard: (token) => staffRequest(token, '/dashboard'),
   reportSummaries: (token) => staffRequest(token, '/report-summaries'),
+  // Frequent issues by room/category + dashboard widget numbers (days: 7, 30 or 90)
+  issueInsights: (token, days = 30) => staffRequest(token, `/issue-insights?days=${days}`),
   generateReportSummary: (token, from, to) =>
     staffRequest(token, '/report-summaries', { method: 'POST', body: { from, to } }),
 

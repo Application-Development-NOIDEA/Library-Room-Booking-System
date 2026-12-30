@@ -86,6 +86,9 @@ class BookingQrService
             if ($now->greaterThanOrEqualTo($b->end_at)) {
                 return 'This booking has already ended.';
             }
+            if ($now->greaterThanOrEqualTo($this->checkInDeadline($b))) {
+                return 'The 15-minute check-in grace period has ended.';
+            }
 
             $b->status = Booking::STATUS_CHECKED_IN;
             $b->save();
@@ -141,6 +144,27 @@ class BookingQrService
         return [
             'checked_in_at' => $checkin?->checked_in_at?->copy()->setTimezone($tz)->toIso8601String(),
             'checked_out_at' => $checkin?->checked_out_at?->copy()->setTimezone($tz)->toIso8601String(),
+        ];
+    }
+
+    /** Staff-only key record; the QR scans represent physical handover and return. */
+    public function keyRecord(Booking $booking): array
+    {
+        $booking->loadMissing(['checkins.checkInStaff:id,name', 'checkins.checkOutStaff:id,name']);
+        $checkin = $booking->checkins->sortByDesc('id')->first();
+
+        return [
+            ...$this->times($booking),
+            'key_status' => match (true) {
+                $checkin?->checked_out_at !== null => 'returned',
+                $checkin?->checked_in_at !== null => 'collected',
+                in_array($booking->status, [Booking::STATUS_CHECKED_IN, Booking::STATUS_CHECKED_OUT], true) => 'unknown',
+                default => 'not_collected',
+            },
+            'checked_in_by' => $checkin?->checked_in_by,
+            'checked_in_by_name' => $checkin?->checkInStaff?->name,
+            'checked_out_by' => $checkin?->checked_out_by,
+            'checked_out_by_name' => $checkin?->checkOutStaff?->name,
         ];
     }
 

@@ -15,7 +15,7 @@ import {
   ForgotPasswordPage,
   LoginPage,
   ResetPasswordPage,
-  StaffSignedIn,
+  UnsupportedRole,
 } from "./auth/AuthPages";
 import BookingReminderPopup from "./student/BookingReminderPopup";
 
@@ -36,6 +36,14 @@ export default function App() {
       <AppContent />
     </AuthProvider>
   );
+}
+
+function StaffRedirect() {
+  useEffect(() => {
+    window.location.replace("/staff.html");
+  }, []);
+
+  return <AuthLoading />;
 }
 
 function AppContent() {
@@ -92,14 +100,8 @@ function AppContent() {
     );
   }
 
-  if (user.role !== "student") {
-    return (
-      <>
-        <StaffSignedIn user={user} onLogout={handleLogout} />
-        {user.role === "staff" && <LibraryChat key={user.id} token={token} role="staff" />}
-      </>
-    );
-  }
+  if (user.role === "staff") return <StaffRedirect />;
+  if (user.role !== "student") return <UnsupportedRole onLogout={handleLogout} />;
 
   return (
     <>

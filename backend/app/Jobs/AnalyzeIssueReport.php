@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\IssueReport;
+use App\Services\Ai\AiSecurity;
 use App\Services\Ai\IssueReportAnalyzer;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Facades\Log;
@@ -26,8 +27,7 @@ class AnalyzeIssueReport
             // The sweeper (issue-reports:analyze-pending) will pick it up again.
             Log::error('Could not analyse an issue report', [
                 'issue_report_id' => $this->issueReportId,
-                'error' => $e->getMessage(),
-            ]);
+                'error' => AiSecurity::redact($e->getMessage()),            ]);
         }
     }
 }

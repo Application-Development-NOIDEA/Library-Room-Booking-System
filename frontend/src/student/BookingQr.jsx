@@ -4,7 +4,7 @@ import { USE_MOCK_AUTH } from "../auth/authService";
 import { getBookingQr, getBookingQrStatus } from "./bookingService";
 import "./BookingQr.css";
 
-const POLL_MS = 3000;
+const POLL_MS = 5000;
 const TZ = "Asia/Kuala_Lumpur";
 
 function clock(iso) {
@@ -104,27 +104,56 @@ export default function BookingQr({ token, bookingId, reference, size = 220, onS
     };
   }, [token, bookingId, demo]);
 
-  // Poll the status while the QR is showing
-  useEffect(() => {
-    if (demo || !qr.value) return undefined;
-    let stopped = false;
-    const poll = async () => {
-      try {
-        const data = await getBookingQrStatus(token, bookingId);
-        if (stopped) return;
-        setStatus(data);
-        if (lastStatus.current && data.status !== lastStatus.current) notify.current?.(data.status);
-        lastStatus.current = data.status;
-      } catch {
-        /* keep the last known status; try again next tick */
+  // Poll sequentially to avoid overlapping API requests
+useEffect(() => {
+  if (demo || !qr.value || !token) return undefined;
+
+  let stopped = false;
+  let timer;
+
+  const poll = async () => {
+    if (stopped) return;
+
+    try {
+      const data = await getBookingQrStatus(token, bookingId);
+
+      if (stopped) return;
+
+      setStatus(data);
+
+      if (
+        lastStatus.current &&
+        data.status !== lastStatus.current
+      ) {
+        notify.current?.(data.status);
       }
-    };
-    const timer = window.setInterval(poll, POLL_MS);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-    };
-  }, [token, bookingId, demo, qr.value]);
+
+      lastStatus.current = data.status;
+
+      // Stop polling once the booking is permanently finished
+      if (
+        ["checked_out", "cancelled", "no_show"].includes(data.status) ||
+        data.qr_state === "used"
+      ) {
+        stopped = true;
+        return;
+      }
+    } catch {
+      // Keep the last known status and retry later
+    } finally {
+      if (!stopped) {
+        timer = window.setTimeout(poll, POLL_MS);
+      }
+    }
+  };
+
+  timer = window.setTimeout(poll, POLL_MS);
+
+  return () => {
+    stopped = true;
+    window.clearTimeout(timer);
+  };
+}, [token, bookingId, demo, qr.value]);
 
   // Tick the countdown
   useEffect(() => {

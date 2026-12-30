@@ -12,7 +12,7 @@ import {
   listMyWaiting,
 } from "./waitingListService";
 
-const DAYS_AHEAD = 7; // one week: today + the next 6 days
+const DAYS_AHEAD = 1; // one week: today + the next 6 days
 const REFRESH_EVERY_MS = 20 * 1000;
 const MIN_MINUTES_LEFT = 15; // same as WaitingListService::MIN_MINUTES_LEFT
 
@@ -24,7 +24,7 @@ const STATUS_LABELS = {
   cancelled: "Left queue",
 };
 
-/** Today and the next 13 days, as YYYY-MM-DD in local (Malaysian) time. */
+/** Today only, as YYYY-MM-DD in local (Malaysian) time. */
 function upcomingDays() {
   const days = [];
   const today = new Date();
@@ -332,7 +332,7 @@ export default function WaitingList() {
           <section className="waiting-form">
             <h2>Join a waiting list</h2>
             <p>
-              Pick a room type and day. Times marked <strong>Full</strong> can be queued for. If a room is still free,
+              Pick a room type for today. Times marked <strong>Full</strong> can be queued for. If a room is still free,
               book it from Browse Rooms instead.
             </p>
 
@@ -348,16 +348,7 @@ export default function WaitingList() {
                 </select>
               </label>
 
-              <label htmlFor="waiting-date">
-                Day
-                <select id="waiting-date" value={date} onChange={(event) => setDate(event.target.value)}>
-                  {days.map((day) => (
-                    <option key={day.iso} value={day.iso}>
-                      {day.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <p className="waiting-hint">Today, {shortDate(date)}</p>
 
               {slots?.durations?.length > 1 && (
                 <div className="waiting-durations" role="radiogroup" aria-label="Duration">

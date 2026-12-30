@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditLogger;
+use Illuminate\Support\Facades\RateLimiter;
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -23,6 +25,9 @@ class AuthController extends Controller
         return $user->toProfileArray();
     }
 
+    public const MAX_LOGIN_ATTEMPTS = 5;
+    public const LOGIN_LOCK_SECONDS = 300;
+
     public function login(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -30,13 +35,29 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $user = User::where('email', strtolower($data['email']))->first();
+        $email = strtolower(trim($data['email']));
+        $key = 'login:'.$email.'|'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($key, self::MAX_LOGIN_ATTEMPTS)) {
+            $wait = RateLimiter::availableIn($key);
+            AuditLogger::record('login_locked', null, null, ['email' => $email]);
+
+            return response()->json([
+                'message' => "Too many failed attempts. Try again in {$wait} seconds.",
+            ], 429);
+        }
+
+        $user = User::where('email', $email)->first();
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
-            AuditLogger::record('login_failed', $user);
+            RateLimiter::hit($key, self::LOGIN_LOCK_SECONDS);
+            AuditLogger::record('login_failed', $user, null, ['email' => $email]);
 
             return response()->json(['message' => 'Incorrect email or password.'], 401);
         }
+
+        RateLimiter::clear($key);
+        AuditLogger::record('login', $user);
 
         $token = $user->createToken('web')->plainTextToken;
         AuditLogger::record('login', $user);
