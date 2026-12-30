@@ -1,8 +1,6 @@
 <?php
 
 namespace App\Http\Controllers;
-
-use App\Services\AuditLogger;
 use Illuminate\Support\Facades\RateLimiter;
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
@@ -57,7 +55,6 @@ class AuthController extends Controller
         }
 
         RateLimiter::clear($key);
-        AuditLogger::record('login', $user);
 
         $token = $user->createToken('web')->plainTextToken;
         AuditLogger::record('login', $user);
