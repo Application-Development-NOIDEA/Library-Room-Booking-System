@@ -88,6 +88,41 @@
   font-size: 12px;
 }
 
+/* Keep the library entrance visible between the brand and the login copy. */
+.auth-page--login .auth-panel {
+  position: relative;
+  isolation: isolate;
+  background: var(--auth-maroon-dark);
+  gap: 28px;
+  min-height: 620px;
+  padding: clamp(28px, 3.5vw, 56px);
+}
+
+.auth-page--login .auth-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 max(21%, 190px);
+  z-index: -1;
+  background:
+    linear-gradient(to bottom, rgb(31 12 25 / 85%), rgb(31 12 25 / 60%) 19%, transparent 41%),
+    linear-gradient(to top, var(--auth-maroon-dark), transparent 36%),
+    url("./psz-library.webp") 15% 48% / cover no-repeat;
+}
+
+.auth-page--login .auth-brand span,
+.auth-page--login .auth-panel-copy p,
+.auth-page--login .auth-panel-foot {
+  color: rgb(255 255 255 / 92%);
+}
+
+.auth-page--login .auth-panel-copy {
+  margin-top: auto;
+}
+
+.auth-page--login .auth-panel-copy h2 {
+  font-family: var(--font-display);
+}
+
 /* ---------- Form side ---------- */
 
 .auth-main {
@@ -410,6 +445,23 @@
   .auth-panel {
     gap: 0;
     padding: 24px;
+  }
+
+  .auth-page--login {
+    grid-template-rows: auto 1fr;
+  }
+
+  .auth-page--login .auth-panel {
+    min-height: clamp(166px, 53vw, 250px);
+    padding: 20px;
+  }
+
+  .auth-page--login .auth-panel::before {
+    inset: 0;
+    background-image:
+      linear-gradient(to bottom, rgb(31 12 25 / 88%), rgb(31 12 25 / 60%) 33%, transparent 62%),
+      url("./psz-library.webp");
+    background-position: 30% 49%;
   }
 
   .auth-panel-copy,
