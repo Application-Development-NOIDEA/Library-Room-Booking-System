@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReservationsPanel from './ReservationsPanel';
+import LibraryChat from '../components/LibraryChat';
+import AuditLogs, { auditFiltersFromUrl } from './AuditLogs';
 import ScanDesk from './ScanDesk';
 import ReportAnalyzer from './ReportAnalyzer';
 import UsageReports from './UsageReports';
@@ -41,6 +43,7 @@ const NAVIGATION = [
   ['reports', '✎', 'Issue Reports'],
   ['analyzer', '✦', 'AI Report Analyzer'],
   ['usage', '▨', 'Usage Reports'],
+  ['audit-logs', '≡', 'Audit Logs'],
 ];
 
 const STATUS_LABELS = {
@@ -134,7 +137,10 @@ function BookingTable({ bookings, onSelect }) {
 }
 
 export default function StaffDashboard({ token, user }) {
-  const [tab, setTab] = useState('dashboard');
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'audit-logs' ? 'audit-logs' : 'dashboard');
+  const [auditFilters, setAuditFilters] = useState(auditFiltersFromUrl);
+  const [auditSelection, setAuditSelection] = useState(0);
+  const [auditRefresh, setAuditRefresh] = useState(0);
   const [data, setData] = useState({ bookings: [], rooms: [], waitlist: [], extensions: [], reports: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -339,6 +345,12 @@ export default function StaffDashboard({ token, user }) {
   const tabName = NAVIGATION.find(([id]) => id === tab)?.[2] ?? 'Dashboard';
   const initials = (user?.name || 'Library Staff').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
+  function openAuditLogs(filters = {}) {
+    setAuditFilters(filters);
+    setAuditSelection(value => value + 1);
+    go('audit-logs');
+  }
+
   function go(id) {
     setTab(id);
     setNotice('');
@@ -430,16 +442,18 @@ export default function StaffDashboard({ token, user }) {
               <p className="staff-lead">
                 {tab === 'dashboard'
                   ? `${now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Perpustakaan Sultanah Zanariah`
-                  : 'Manage reservations, keys, waiting lists and library facilities in one place.'}
+                  : tab === 'audit-logs'
+                    ? 'Review recorded actions, filter activity and browse your complete audit history.'
+                    : 'Manage reservations, keys, waiting lists and library facilities in one place.'}
               </p>
             </div>
             <div className="staff-mode">
               <span className="staff-demo-indicator">Live data · connected to the library database</span>
-              <button className="staff-refresh" type="button" onClick={load} disabled={busy}>↻ Refresh</button>
+              <button className="staff-refresh" type="button" onClick={tab === 'audit-logs' ? () => setAuditRefresh(value => value + 1) : load} disabled={busy}>↻ Refresh</button>
             </div>
           </div>
 
-          {loadError && (
+          {loadError && tab !== 'audit-logs' && (
             <div className="staff-notice is-error" role="alert">
               {loadError}
               <button type="button" onClick={load}>Retry</button>
@@ -840,6 +854,7 @@ export default function StaffDashboard({ token, user }) {
 
           {/* REPORT ANALYZER + REVIEW QUEUE */}
           {tab === 'usage' && <UsageReports token={token} />}
+          {tab === 'audit-logs' && <AuditLogs key={auditSelection} token={token} initialFilters={auditFilters} refreshKey={auditRefresh} />}
 
           {tab === 'analyzer' && (
             <>
@@ -942,6 +957,7 @@ export default function StaffDashboard({ token, user }) {
           <span>NOIDEA · Universiti Teknologi Malaysia</span>
         </footer>
       </div>
+      <LibraryChat key={user?.id} token={token} role="staff" onOpenAuditLogs={openAuditLogs} />
     </div>
   );
 }

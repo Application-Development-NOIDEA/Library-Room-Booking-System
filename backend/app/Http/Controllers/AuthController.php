@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -32,10 +33,13 @@ class AuthController extends Controller
         $user = User::where('email', strtolower($data['email']))->first();
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
+            AuditLogger::record('login_failed', $user);
+
             return response()->json(['message' => 'Incorrect email or password.'], 401);
         }
 
         $token = $user->createToken('web')->plainTextToken;
+        AuditLogger::record('login', $user);
 
         return response()->json([
             'token' => $token,

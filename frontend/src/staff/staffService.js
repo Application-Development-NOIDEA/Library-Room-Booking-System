@@ -103,6 +103,16 @@ export const staffManageApi = {
   reopen: (token, id) => staffRequest(token, `/closures/${id}`, { method: 'DELETE' }),
 };
 
+/** Paginated audit ledger; the backend checks the authenticated staff role. */
+export function listAuditLogs(token, { from, to, action, search, page = 1 } = {}) {
+  const params = new URLSearchParams({ page: String(page) });
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  if (action) params.set('action', action);
+  if (search) params.set('search', search);
+  return staffRequest(token, `/audit-logs?${params}`);
+}
+
 /** Usage Reports tab. */
 export const staffUsageApi = {
   usage: (token, { from, to, type } = {}) => {

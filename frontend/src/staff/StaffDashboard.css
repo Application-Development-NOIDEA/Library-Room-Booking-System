@@ -44,7 +44,7 @@ body:has(.staff-app) { margin: 0; background: #f7f3f4; }
   width: var(--sidebar-width); padding: 34px 20px 24px;
   border-right: 1px solid var(--border); background: #fff;
 }
-.staff-brand { display: flex; align-items: center; gap: 12px; padding: 0 8px; }
+.staff-brand { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 8px; }
 .staff-brand-mark {
   display: grid; place-items: center; flex-shrink: 0;
   width: 42px; height: 46px; border-radius: 13px;
@@ -54,8 +54,8 @@ body:has(.staff-app) { margin: 0; background: #f7f3f4; }
 .staff-logo { width: 62%; height: 62%; }
 .staff-brand strong { display: block; font-size: 17px; font-weight: 600; letter-spacing: 2px; }
 .staff-brand small { display: block; max-width: 150px; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.35; }
-.staff-nav-label { margin: 46px 12px 16px; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: 1.5px; }
-.staff-nav { display: grid; gap: 8px; }
+.staff-nav-label { flex-shrink: 0; margin: 46px 12px 16px; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: 1.5px; }
+.staff-nav { display: grid; gap: 8px; min-height: 0; overflow-y: auto; align-content: start; }
 .staff-app .staff-nav-link {
   display: flex; align-items: center; gap: 13px; width: 100%;
   padding: 13px 16px; border: 0; border-radius: 10px;
@@ -66,7 +66,7 @@ body:has(.staff-app) { margin: 0; background: #f7f3f4; }
 .staff-app .staff-nav-link:hover { background: #f5f5f7; color: var(--maroon); padding-left: 19px; }
 .staff-app .staff-nav-link.active { background: var(--maroon-light); color: var(--maroon); font-weight: 600; box-shadow: inset 3px 0 0 var(--gold); }
 .staff-nav-badge { margin-left: auto; min-width: 22px; padding: 2px 7px; border-radius: 20px; background: var(--maroon); color: #fff; font-size: 11px; font-style: normal; text-align: center; }
-.staff-sidebar-foot { margin-top: auto; padding: 26px 12px 0; }
+.staff-sidebar-foot { flex-shrink: 0; margin-top: auto; padding: 26px 12px 0; }
 .staff-sidebar-foot p { margin: 0 0 5px; color: var(--maroon); font-size: 13px; }
 .staff-sidebar-foot span { color: var(--muted); font-size: 11px; line-height: 1.6; }
 .staff-overlay { position: fixed; inset: 0; z-index: 20; border: 0; background: rgb(25 15 20 / 35%); }
@@ -267,9 +267,6 @@ body:has(.staff-app) { margin: 0; background: #f7f3f4; }
 @media (prefers-reduced-motion: reduce) {
   .staff-content { animation: none; }
   .staff-app *, .staff-sidebar { transition: none !important; }
-<<<<<<< HEAD
-}
-=======
 }
 /* QR scan result banner (check-in desk) */
 .staff-scan-result { display: flex; gap: 14px; align-items: flex-start; margin: 4px 0 6px; padding: 14px 16px; border: 1px solid #a7d7b5; border-radius: 12px; background: #eefaf1; color: #14532d; }
@@ -283,4 +280,3 @@ body:has(.staff-app) { margin: 0; background: #f7f3f4; }
 .staff-scan-result.is-error .staff-scan-icon { background: #b3261e; }
 .staff-desk-hint { margin: 10px 0 0 !important; color: var(--muted); font-size: 13px !important; }
 .staff-button-row button:disabled { cursor: not-allowed; }
->>>>>>> 0a4c5b69e70ffa70165d798b504859c4d6700094

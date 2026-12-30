@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\LibraryChatController;
+use App\Http\Controllers\StaffAuditLogController;
 use App\Http\Controllers\BookingController;
 use App\Http\Controllers\BookingExtensionController;
 use App\Http\Controllers\Api\V1\QR\BookingQrController;
@@ -51,6 +53,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Students only
     Route::middleware('role:student')->group(function () {
+        Route::post('/chat', [LibraryChatController::class, 'student'])->middleware('throttle:30,1');
         // Bookings
         Route::get('/bookings/mine', [BookingController::class, 'mine']);
         Route::post('/bookings', [BookingController::class, 'store'])->middleware('throttle:20,1');
@@ -86,6 +89,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
 // Staff (library staff only)
 Route::middleware(['auth:sanctum', 'role:staff'])->prefix('staff')->group(function () {
+    Route::post('/chat', [LibraryChatController::class, 'staff'])->middleware('throttle:30,1');
+    Route::get('/audit-logs', StaffAuditLogController::class)->middleware('throttle:60,1');
     Route::get('/bookings', [StaffBookingController::class, 'index']);
     Route::get('/usage', UsageReportController::class);
 
