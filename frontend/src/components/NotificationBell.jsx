@@ -1,3 +1,4 @@
+import { fetchNotifications } from "./NotificationService";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { USE_MOCK_AUTH } from "../auth/authService";
@@ -5,21 +6,6 @@ import "./NotificationBell.css";
 
 const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
 const CHECK_EVERY_MS = 60 * 1000; // waiting-list offers only last 10 minutes, so check often
-const pendingNotificationRequests = new Map();
-
-function fetchNotifications(token) {
-  if (pendingNotificationRequests.has(token)) {
-    return pendingNotificationRequests.get(token);
-  }
-
-  const pending = call("/notifications", token)
-    .finally(() => {
-      pendingNotificationRequests.delete(token);
-    });
-
-  pendingNotificationRequests.set(token, pending);
-  return pending;
-}
 
 const SAMPLE = [
   {

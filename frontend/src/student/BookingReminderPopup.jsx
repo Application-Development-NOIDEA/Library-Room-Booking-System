@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { fetchDashboard } from "./dashboardService";
+import { fetchNotifications } from "../components/NotificationService";
 import "./BookingReminderPopup.css";
 
-const REMINDER_TITLES = [
-  "Booking Start Reminder",
-  "Booking Checkout Reminder",
+const REMINDER_TYPES = [
+  "booking_start_reminder",
+  "booking_checkout_reminder",
 ];
 
 export default function BookingReminderPopup({ onViewBookings }) {
@@ -41,7 +41,7 @@ export default function BookingReminderPopup({ onViewBookings }) {
       checking = true;
 
       try {
-        const data = await fetchDashboard(token);
+        const data = await fetchNotifications(token);
 
         if (cancelled) return;
 
@@ -51,7 +51,7 @@ export default function BookingReminderPopup({ onViewBookings }) {
 
           return (
             !item.read &&
-            REMINDER_TITLES.includes(item.title) &&
+            REMINDER_TYPES.includes(item.type) &&
             !shown.has(String(item.id)) &&
             Number.isFinite(created) &&
             age >= -60000 &&
