@@ -1,7 +1,12 @@
 @echo off
 setlocal EnableExtensions
 
-if exist "%USERPROFILE%\.config\herd\bin\php85\php.exe" set "PATH=%USERPROFILE%\.config\herd\bin\php85;%PATH%"
+set "PHP_EXE=php"
+
+if exist "%USERPROFILE%\.config\herd\bin\php85\php.exe" (
+    set "PHP_EXE=%USERPROFILE%\.config\herd\bin\php85\php.exe"
+    set "PATH=%USERPROFILE%\.config\herd\bin\php85;%PATH%"
+)
 
 title Library Room Booking System - Launcher
 cd /d "%~dp0"
