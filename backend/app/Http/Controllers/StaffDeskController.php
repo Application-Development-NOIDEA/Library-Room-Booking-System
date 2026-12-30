@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditLogger;
 use App\Models\Booking;
 use App\Models\BookingCheckin;
 use App\Models\BookingExtension;
@@ -10,6 +11,7 @@ use App\Models\Room;
 use App\Models\User;
 use App\Models\WaitingList;
 use App\Services\QR\BookingQrService;
+use App\Services\RoomProblems;
 use App\Services\WaitingListService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,13 +34,13 @@ class StaffDeskController extends Controller
     /* ------------------------------------------------------------------
      | GET /api/staff/dashboard
      * ------------------------------------------------------------------ */
-    public function dashboard(): JsonResponse
+    public function dashboard(RoomProblems $problems): JsonResponse
     {
         $appTz = config('app.timezone');
         $dayStart = Carbon::now(self::TZ)->startOfDay();
         $dayEnd = $dayStart->copy()->endOfDay();
 
-        $bookings = Booking::with(['room', 'user', 'checkins'])
+        $bookings = Booking::with(['room', 'user', 'checkins.checkInStaff:id,name', 'checkins.checkOutStaff:id,name'])
             ->overlapping($dayStart->copy()->setTimezone($appTz), $dayEnd->copy()->setTimezone($appTz))
             ->orderBy('start_at')->orderBy('id')
             ->get();
@@ -106,6 +108,9 @@ class StaffDeskController extends Controller
                 'room' => $r->room?->room_code,
                 'student' => $r->user?->name,
                 'category' => Str::headline($r->issue_category),
+                // Category used by "Frequent issues" (AI/staff answer once trusted), for filtering the table
+                'category_key' => $problems->categoryOf($r),
+                'room_id' => $r->room_id,
                 'description' => $r->description,
                 'image_url' => $r->image_path ? Storage::disk('public')->url($r->image_path) : null,
                 'status' => $r->status,
@@ -190,6 +195,7 @@ class StaffDeskController extends Controller
             return response()->json(['message' => $error, 'result' => 'refused', 'booking' => $this->row($booking->fresh(['room', 'user']))], 422);
         }
 
+        AuditLogger::record($action === 'checked_in' ? 'check_in' : 'check_out', $request->user(), $booking);
         $fresh = $booking->fresh(['room', 'user']);
 
         return response()->json([
@@ -208,7 +214,7 @@ class StaffDeskController extends Controller
         if ($error = $this->qr->checkIn($booking, $request->user())) {
             return response()->json(['message' => $error], 422);
         }
-
+        AuditLogger::record('check_in', $request->user(), $booking);
         return response()->json(['booking' => $this->row($booking->fresh(['room', 'user']))]);
     }
 
@@ -220,7 +226,7 @@ class StaffDeskController extends Controller
         if ($error = $this->qr->checkOut($booking, $request->user())) {
             return response()->json(['message' => $error], 422);
         }
-
+         AuditLogger::record('check_out', $request->user(), $booking);
         return response()->json(['booking' => $this->row($booking->fresh(['room', 'user']))]);
     }
 
@@ -237,12 +243,21 @@ class StaffDeskController extends Controller
             if ($b->status !== Booking::STATUS_CONFIRMED) {
                 return 'Only confirmed bookings can be marked as no-show.';
             }
-            if ($now->lessThan($b->start_at)) {
-                return 'This booking has not started yet.';
+            if ($now->lessThan($b->start_at->copy()->addMinutes(WaitingListService::CHECK_IN_GRACE_MINUTES))) {
+                return 'A booking can only be marked as no-show after the 15-minute check-in grace period.';
             }
 
             $b->status = Booking::STATUS_NO_SHOW;
             $b->save();
+
+            $b->loadMissing('room');
+            \App\Models\UserNotification::create([
+                'user_id' => $b->user_id,
+                'message_type' => 'booking_no_show',
+                'message' => "Library staff marked your booking for {$b->room?->room_name} as a no-show, so the room was released.",
+                'delivered_at' => $now,
+                'status' => 'sent',
+            ]);
 
             return null;
         });
@@ -256,17 +271,10 @@ class StaffDeskController extends Controller
             'staff_id' => $request->user()->id,
         ]);
 
-        $booking->loadMissing('room');
-        \App\Models\UserNotification::create([
-            'user_id' => $booking->user_id,
-            'message_type' => 'booking_no_show',
-            'message' => "Library staff marked your booking for {$booking->room?->room_name} as a no-show, so the room was released.",
-            'delivered_at' => now(),
-            'status' => 'sent',
-        ]);
-
         // The freed room goes to the next student on the waiting list.
         app(WaitingListService::class)->offerFreeRooms();
+
+        AuditLogger::record('no_show', $request->user(), $booking);
 
         return response()->json(['booking' => $this->row($booking->fresh(['room', 'user']))]);
     }
@@ -343,7 +351,7 @@ class StaffDeskController extends Controller
         if (is_string($result)) {
             return response()->json(['message' => $result], 422);
         }
-
+        AuditLogger::record('walk_in_created', $request->user(), $result, ['student_user_id' => $student->id]);
         return response()->json(['booking' => $this->row($result->load(['room', 'user']))], 201);
     }
 
@@ -353,7 +361,7 @@ class StaffDeskController extends Controller
     public function setRoomStatus(Request $request, Room $room): JsonResponse
     {
         $data = $request->validate(['status' => ['required', Rule::in(['active', 'maintenance'])]]);
-
+        $from = $room->status;
         $room->status = $data['status'];
         $room->save();
 
@@ -370,6 +378,7 @@ class StaffDeskController extends Controller
                 ->count()
             : 0;
 
+        AuditLogger::record('room_status_changed', $request->user(), $room, ['from' => $from, 'to' => $room->status]);
         return response()->json([
             'room' => ['id' => $room->id, 'status' => $room->status],
             'affected_bookings' => $affected,
@@ -449,7 +458,7 @@ class StaffDeskController extends Controller
         if ($outcome) {
             return response()->json(['message' => $outcome[1]], $outcome[0]);
         }
-
+        AuditLogger::record('extension_'.$data['decision'], $request->user(), null, ['extension_id' => $extension]);
         return response()->json(['message' => 'Extension '.$data['decision'].'. The student has been notified.']);
     }
 
@@ -480,10 +489,12 @@ class StaffDeskController extends Controller
         $data = $request->validate([
             'status' => ['required', Rule::in(['submitted', 'in_progress', 'resolved'])],
         ]);
+        $from = $report->status;
 
         $report->status = $data['status'];
         $report->save();
 
+        AuditLogger::record('report_status_changed', $request->user(), $report, ['from' => $from, 'to' => $report->status]);
         return response()->json(['report' => ['id' => $report->id, 'status' => $report->status]]);
     }
 
@@ -518,7 +529,8 @@ class StaffDeskController extends Controller
             'status' => $b->status,
             'qr_state' => $this->qr->state($b),
             'check_in_deadline' => $this->qr->checkInDeadline($b)->setTimezone(self::TZ)->format('H:i'),
-            ...$this->qr->times($b),
+            'is_closure' => $b->user?->role === 'staff',
+            ...$this->qr->keyRecord($b),
         ];
     }
 }

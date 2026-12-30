@@ -51,11 +51,17 @@ class StudentDashboardController extends Controller
     private function upcomingBookings(int $userId, Carbon $now): array
     {
         return Booking::with('room:id,room_name,room_type')
-            ->where('user_id', $userId)
-            ->active()
-            ->where('end_at', '>', $now)
-            ->orderBy('start_at')
-            ->get()
+    ->where('user_id', $userId)
+    ->active()
+    ->where('end_at', '>', $now)
+    ->orderBy('start_at')
+    ->get([
+        'id',
+        'room_id',
+        'start_at',
+        'end_at',
+        'status',
+    ])
             ->map(fn (Booking $booking) => [
                 'id' => $booking->reference,
                 'booking_id' => $booking->id,
@@ -99,35 +105,49 @@ class StudentDashboardController extends Controller
 
     /** Free / total rooms right now, for each bookable room type. */
     private function availability(Carbon $now): array
-    {
-        $occupiedRoomIds = Booking::active()
-            ->where('start_at', '<=', $now)
-            ->where('end_at', '>', $now)
-            ->pluck('room_id')
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->all();
+{
+    $bookableTypes = collect(RoomController::GROUPS)
+        ->filter(fn ($group) => $group['bookable'])
+        ->keys();
 
-        $bookableTypes = collect(RoomController::GROUPS)->filter(fn ($group) => $group['bookable'])->keys();
+    $occupiedRooms = Booking::active()
+        ->where('start_at', '<=', $now)
+        ->where('end_at', '>', $now)
+        ->select('room_id')
+        ->distinct();
 
-        $rooms = Room::where('status', 'active')
-            ->whereIn('room_type', $bookableTypes)
-            ->get(['id', 'room_type'])
-            ->groupBy('room_type');
+    $rooms = Room::query()
+        ->leftJoinSub(
+            $occupiedRooms,
+            'occupied',
+            'rooms.id',
+            '=',
+            'occupied.room_id'
+        )
+        ->where('rooms.status', 'active')
+        ->whereIn('rooms.room_type', $bookableTypes)
+        ->selectRaw('rooms.room_type, COUNT(*) AS total')
+        ->selectRaw(
+            'SUM(CASE WHEN occupied.room_id IS NULL
+            THEN 1 ELSE 0 END) AS free'
+        )
+        ->groupBy('rooms.room_type')
+        ->get()
+        ->keyBy('room_type');
 
-        return $bookableTypes
-            ->map(function (string $type) use ($rooms, $occupiedRoomIds) {
-                $ofType = $rooms->get($type, collect());
+    return $bookableTypes
+        ->map(function (string $type) use ($rooms) {
+            $room = $rooms->get($type);
 
-                return [
-                    'type' => Str::headline($type),
-                    'free' => $ofType->reject(fn ($room) => in_array((int) $room->id, $occupiedRoomIds, true))->count(),
-                    'total' => $ofType->count(),
-                ];
-            })
-            ->values()
-            ->all();
-    }
+            return [
+                'type' => Str::headline($type),
+                'free' => (int) ($room?->free ?? 0),
+                'total' => (int) ($room?->total ?? 0),
+            ];
+        })
+        ->values()
+        ->all();
+}
 
     /** Latest messages from our notifications table. */
     private function notifications(int $userId): array

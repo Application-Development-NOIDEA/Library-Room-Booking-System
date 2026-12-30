@@ -118,6 +118,7 @@ class CategorySuggester
     private function prompt(string $description): string
     {
         $categories = implode(', ', IssueReport::CATEGORIES);
+        $description = AiSecurity::clean($description, 500);
 
         return <<<PROMPT
 A student is reporting a problem in a study room at a university library (UTM).

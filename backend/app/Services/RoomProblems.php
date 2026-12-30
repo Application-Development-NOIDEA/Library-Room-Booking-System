@@ -56,12 +56,20 @@ class RoomProblems
 
     private function problems(?array $roomIds = null): Collection
     {
-        $reports = IssueReport::with(['room:id,room_code,room_name,room_type', 'analysis'])
-            ->where('status', '!=', IssueReport::STATUS_RESOLVED)
-            ->where('created_at', '>=', Carbon::now()->subDays(self::WINDOW_DAYS))
-            ->when($roomIds !== null, fn ($q) => $q->whereIn('room_id', $roomIds))
-            ->get()
-            ->filter(fn (IssueReport $r) => $r->room !== null);
+        $reports = IssueReport::with([
+        'room:id,room_code,room_name,room_type',
+        'analysis:id,issue_report_id,state,ai_category,ai_severity,final_category,final_severity',
+    ])
+    ->where('status', '!=', IssueReport::STATUS_RESOLVED)
+    ->where('created_at', '>=', Carbon::now()->subDays(self::WINDOW_DAYS))
+    ->when($roomIds !== null, fn ($q) => $q->whereIn('room_id', $roomIds))
+    ->get([
+        'id',
+        'room_id',
+        'issue_category',
+        'created_at',
+    ])
+    ->filter(fn (IssueReport $r) => $r->room !== null);
 
         return $reports
             ->groupBy(fn (IssueReport $r) => $r->room_id.'|'.$this->categoryOf($r))
@@ -88,7 +96,7 @@ class RoomProblems
     }
 
     /** The AI's or staff's category once accepted/reviewed, otherwise the student's. */
-    private function categoryOf(IssueReport $report): string
+    public function categoryOf(IssueReport $report): string
     {
         $a = $report->analysis;
         if ($a && $a->state !== IssueReportAnalysis::STATE_NEEDS_REVIEW) {
@@ -98,7 +106,8 @@ class RoomProblems
         return $report->issue_category;
     }
 
-    private function severityOf(IssueReport $report): ?string
+    /** The AI's or staff's severity once accepted/reviewed, otherwise null. */
+    public function severityOf(IssueReport $report): ?string
     {
         $a = $report->analysis;
         if ($a && $a->state !== IssueReportAnalysis::STATE_NEEDS_REVIEW) {

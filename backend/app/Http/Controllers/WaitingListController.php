@@ -10,6 +10,8 @@ use App\Services\WaitingListService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Waiting list for students (frontend: WaitingList.jsx).
@@ -66,49 +68,54 @@ class WaitingListController extends Controller
     /* ------------------------------------------------------------------
      | POST /api/waiting-list   { room_type, date, start_time, duration }
      * ------------------------------------------------------------------ */
-    public function store(Request $request): JsonResponse
-    {
-        $data = $request->validate([
-            'room_type' => ['required', 'string'],
-            'date' => ['required', 'date_format:Y-m-d'],
-            'start_time' => ['required', 'date_format:H:i'],
-            'duration' => ['required', 'integer'],
-        ]);
+public function store(Request $request): JsonResponse
+{
+    $data = $request->validate([
+        'room_type' => ['required', 'string'],
+        'date' => ['required', 'date_format:Y-m-d'],
+        'start_time' => ['required', 'date_format:H:i'],
+        'duration' => ['required', 'integer'],
+    ]);
 
-        $type = $data['room_type'];
-        $group = BookingController::bookableGroup($type);
-        $duration = (int) $data['duration'];
-        $user = $request->user();
-        $now = Carbon::now(self::TZ);
+    $type = $data['room_type'];
+    $group = BookingController::bookableGroup($type);
+    $duration = (int) $data['duration'];
+    $user = $request->user();
+    $now = Carbon::now(self::TZ);
 
-        $start = Carbon::createFromFormat('Y-m-d H:i', "{$data['date']} {$data['start_time']}", self::TZ);
-        $end = $start->copy()->addHours($duration);
+    $start = Carbon::createFromFormat('Y-m-d H:i', "{$data['date']} {$data['start_time']}", self::TZ);
+    $end = $start->copy()->addHours($duration);
 
-        if ($error = BookingController::checkDay($start->copy()->startOfDay())) {
-            return $this->fail($error);
-        }
-        if (! in_array($duration, BookingController::durationsFor($type), true)
-            || ! in_array((int) $start->format('G'), BookingController::slotStarts($type, $duration), true)
-            || $start->minute !== 0) {
-            return $this->fail('That time slot is not available for this room. Please pick one from the list.');
-        }
-        if ($end->lessThanOrEqualTo($now->copy()->addMinutes(WaitingListService::MIN_MINUTES_LEFT))) {
-            return $this->fail('That time slot is over or almost over. Please choose a later one.');
-        }
+    if ($error = BookingController::checkDay($start->copy()->startOfDay())) {
+        return $this->fail($error);
+    }
+    // Same-day only
+    if (! $start->isSameDay($now)) {
+        return $this->fail('The waiting list is only for today. For another day, book from Browse Rooms.');
+    }
+    if (! in_array($duration, BookingController::durationsFor($type), true)
+        || ! in_array((int) $start->format('G'), BookingController::slotStarts($type, $duration), true)
+        || $start->minute !== 0) {
+        return $this->fail('That time slot is not available for this room. Please pick one from the list.');
+    }
+    if ($end->lessThanOrEqualTo($now->copy()->addMinutes(WaitingListService::MIN_MINUTES_LEFT))) {
+        return $this->fail('That time slot is over or almost over. Please choose a later one.');
+    }
+    if ($start->greaterThan($now) && $this->freeRooms($type, $start, $end) > 0) {
+        return $this->fail("A room in {$group['name']} is still free at this time. Book it from Browse Rooms instead.");
+    }
 
-        // Before the slot starts you can still book a free room directly,
-        // so the waiting list is only for slots that are full.
-        if ($start->greaterThan($now) && $this->freeRooms($type, $start, $end) > 0) {
-            return $this->fail("A room in {$group['name']} is still free at this time. Book it from Browse Rooms instead.");
-        }
+    $hasBooking = Booking::active()
+        ->where('user_id', $user->id)
+        ->overlapping($this->toDb($start), $this->toDb($end))
+        ->exists();
+    if ($hasBooking) {
+        return $this->fail('You already have a booking at that time.');
+    }
 
-        $hasBooking = Booking::active()
-            ->where('user_id', $user->id)
-            ->overlapping($this->toDb($start), $this->toDb($end))
-            ->exists();
-        if ($hasBooking) {
-            return $this->fail('You already have a booking at that time.');
-        }
+    // Lock the student's row so two quick requests can't both get past the duplicate check.
+    $result = DB::transaction(function () use ($user, $type, $group, $start, $end) {
+        User::whereKey($user->id)->lockForUpdate()->first();
 
         $alreadyQueued = WaitingList::active()
             ->where('user_id', $user->id)
@@ -117,31 +124,34 @@ class WaitingListController extends Controller
             ->where('wanted_end', '>', $this->toDb($start))
             ->exists();
         if ($alreadyQueued) {
-            return $this->fail("You're already on the waiting list for {$group['name']} at this time.");
+            return "You're already on the waiting list for {$group['name']} at this time.";
         }
 
-        $activeCount = WaitingList::active()->where('user_id', $user->id)->count();
-        if ($activeCount >= WaitingListService::MAX_ACTIVE_PER_STUDENT) {
-            return $this->fail('You can be on at most '.WaitingListService::MAX_ACTIVE_PER_STUDENT
-                .' waiting lists at once. Leave one to join another.');
+        if (WaitingList::active()->where('user_id', $user->id)->count() >= WaitingListService::MAX_ACTIVE_PER_STUDENT) {
+            return 'You can be on at most '.WaitingListService::MAX_ACTIVE_PER_STUDENT
+                .' waiting lists at once. Leave one to join another.';
         }
 
-        $entry = WaitingList::create([
+        return WaitingList::create([
             'user_id' => $user->id,
             'room_type' => $type,
-            'room_id' => null, // any room of this type
+            'room_id' => null,
             'wanted_start' => $this->toDb($start),
             'wanted_end' => $this->toDb($end),
             'party_size' => 1,
             'joined_at' => $this->toDb(Carbon::now()),
             'status' => WaitingList::STATUS_WAITING,
         ]);
+    });
 
-        // If a room is already free (e.g. after a no-show), offer it straight away.
-        $this->service->offerFreeRooms();
-
-        return response()->json(['entry' => $this->payload($entry->fresh())], 201);
+    if (is_string($result)) {
+        return $this->fail($result);
     }
+
+    $this->service->offerFreeRooms();
+
+    return response()->json(['entry' => $this->payload($result->fresh())], 201);
+}
 
     /* ------------------------------------------------------------------
      | POST /api/waiting-list/{waitingList}/accept

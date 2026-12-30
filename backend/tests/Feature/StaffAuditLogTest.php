@@ -2,7 +2,6 @@
 
 use App\Models\AuditLog;
 use App\Models\User;
-use App\Services\AuditLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;

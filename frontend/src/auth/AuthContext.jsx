@@ -29,8 +29,12 @@ export function AuthProvider({ children }) {
         setUser(data.user);
         setToken(saved);
       })
-      .catch(() => {
-        tokenStore.clear(); // expired or invalid
+      .catch((error) => {
+        if (!active) return;
+      
+        if (error.status === 401) {
+          tokenStore.clear();
+        }
       })
       .finally(() => {
         if (active) setChecking(false);

@@ -143,7 +143,15 @@ test('a report is analysed only once', function () {
     expect(IssueReportAnalysis::count())->toBe(1);
 });
 
+
 test('submitting a report always saves it, even when no AI is available', function () {
+    app()->instance(
+        AiClient::class,
+        new FakeAiClient(
+            fn () => throw new RuntimeException('AI service is down')
+        )
+    );
+
     $booking = anBooking();
     Sanctum::actingAs(User::find($booking->user_id));
 
@@ -156,9 +164,11 @@ test('submitting a report always saves it, even when no AI is available', functi
     expect(IssueReport::count())->toBe(1);
 
     $analysis = IssueReportAnalysis::first();
+
     expect($analysis->state)->toBe('needs_review');
     expect($analysis->review_reason)->toBe('ai_error');
 });
+
 
 test('the sweeper analyses missed reports but leaves brand-new ones alone', function () {
     app()->instance(AiClient::class, new FakeAiClient(aiAnswer()));

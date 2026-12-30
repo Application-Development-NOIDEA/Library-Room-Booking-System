@@ -6,6 +6,34 @@ import RoomList from "./RoomList";
 
 const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
 const TYPES = ["All", "Study", "Discussion", "Meeting", "Events"];
+const pendingRoomRequests = new Map();
+
+function fetchOnce(path, token, reloadKey) {
+  const key = JSON.stringify([path, token, reloadKey]);
+
+  if (pendingRoomRequests.has(key)) {
+    return pendingRoomRequests.get(key);
+  }
+
+  const pending = fetch(`${API_URL}${path}`, {
+    headers: {
+      Accept: "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  })
+    .then((res) => {
+      if (!res.ok) {
+        throw new Error(`Server replied ${res.status}`);
+      }
+      return res.json();
+    })
+    .finally(() => {
+      pendingRoomRequests.delete(key);
+    });
+
+  pendingRoomRequests.set(key, pending);
+  return pending;
+}
 
 export default function BrowseRooms({ onBook }) {
   const [rooms, setRooms] = useState([]);
@@ -23,8 +51,7 @@ export default function BrowseRooms({ onBook }) {
   useEffect(() => {
     if (!token) return undefined;
     let cancelled = false;
-    fetch(`${API_URL}/room-notices`, { headers: { Accept: "application/json", Authorization: `Bearer ${token}` } })
-      .then((res) => (res.ok ? res.json() : null))
+    fetchOnce("/room-notices", token, reloadKey)
       .then((data) => {
         if (!cancelled && data) setNotices(data.notices ?? {});
       })
@@ -39,11 +66,7 @@ export default function BrowseRooms({ onBook }) {
     setLoading(true);
     setError("");
 
-      fetch(`${API_URL}/rooms`, { headers: { Accept: "application/json" } })
-      .then((res) => {
-        if (!res.ok) throw new Error(`Server replied ${res.status}`);
-        return res.json();
-      })
+    fetchOnce("/rooms", null, reloadKey)
       .then((data) => {
         if (!cancelled) setRooms(data);
       })

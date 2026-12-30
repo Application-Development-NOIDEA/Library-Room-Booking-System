@@ -216,15 +216,28 @@ class BookingController extends Controller
         if ((int) $booking->user_id !== (int) $request->user()->id) {
             return response()->json(['message' => 'This booking does not belong to you.'], 403);
         }
-        if (! in_array($booking->status, ['held', 'confirmed'], true)) {
-            return $this->fail('Only confirmed bookings can be cancelled.');
-        }
-        if ($booking->start_at->lessThanOrEqualTo(now())) {
-            return $this->fail('This booking has already started and can no longer be cancelled.');
+        // Only one request may release a reservation, even if two arrive together.
+        $result = DB::transaction(function () use ($booking) {
+            $current = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            if (! in_array($current->status, [Booking::STATUS_HELD, Booking::STATUS_CONFIRMED], true)) {
+                return 'Only confirmed bookings can be cancelled.';
+            }
+            if ($current->start_at->lessThanOrEqualTo(now())) {
+                return 'This booking has already started and can no longer be cancelled.';
+            }
+
+            $current->status = Booking::STATUS_CANCELLED;
+            $current->save();
+
+            return $current;
+        });
+
+        if (is_string($result)) {
+            return $this->fail($result);
         }
 
-        $booking->status = 'cancelled';
-        $booking->save();
+        $booking = $result;
 
         // The freed room goes to the first student on the waiting list.
         app(WaitingListService::class)->offerFreeRooms();

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import StaffDashboard from './StaffDashboard';
 import { authApi, tokenStore } from '../auth/authService';
 import './StaffDashboard.css';
+import '../theme.js';
 
 function Gate({ title, children }) {
   return (

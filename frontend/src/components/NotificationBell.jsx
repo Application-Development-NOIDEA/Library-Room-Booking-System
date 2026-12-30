@@ -1,3 +1,4 @@
+import { fetchNotifications } from "./NotificationService";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { USE_MOCK_AUTH } from "../auth/authService";
@@ -81,7 +82,7 @@ export default function NotificationBell({ onNavigate }) {
   const load = useCallback(async () => {
     if (USE_MOCK_AUTH || !token) return;
     try {
-      const data = await call("/notifications", token);
+      const data = await fetchNotifications(token);
       const list = data.notifications ?? [];
 
       // Pop up only the ones that arrived since the last check

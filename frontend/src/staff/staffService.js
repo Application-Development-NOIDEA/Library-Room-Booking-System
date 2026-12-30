@@ -71,6 +71,8 @@ export const staffApi = {
   staffRequest(token, `/issue-reports/${id}/review`, { method: 'POST', body }),
   dashboard: (token) => staffRequest(token, '/dashboard'),
   reportSummaries: (token) => staffRequest(token, '/report-summaries'),
+  // Frequent issues by room/category + dashboard widget numbers (days: 7, 30 or 90)
+  issueInsights: (token, days = 30) => staffRequest(token, `/issue-insights?days=${days}`),
   generateReportSummary: (token, from, to) =>
     staffRequest(token, '/report-summaries', { method: 'POST', body: { from, to } }),
 
@@ -102,6 +104,16 @@ export const staffManageApi = {
   closeRoom: (token, body) => staffRequest(token, '/closures', { method: 'POST', body }),
   reopen: (token, id) => staffRequest(token, `/closures/${id}`, { method: 'DELETE' }),
 };
+
+/** Paginated audit ledger; the backend checks the authenticated staff role. */
+export function listAuditLogs(token, { from, to, action, search, page = 1 } = {}) {
+  const params = new URLSearchParams({ page: String(page) });
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  if (action) params.set('action', action);
+  if (search) params.set('search', search);
+  return staffRequest(token, `/audit-logs?${params}`);
+}
 
 /** Usage Reports tab. */
 export const staffUsageApi = {

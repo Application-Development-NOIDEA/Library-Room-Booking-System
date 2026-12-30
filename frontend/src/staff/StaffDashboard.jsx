@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReservationsPanel from './ReservationsPanel';
+import LibraryChat from '../components/LibraryChat';
+import AuditLogs, { auditFiltersFromUrl } from './AuditLogs';
 import ScanDesk from './ScanDesk';
+import KeyRecord from './KeyRecord';
 import ReportAnalyzer from './ReportAnalyzer';
 import UsageReports from './UsageReports';
+import { FrequentIssues, IssueWidgets } from './IssueInsights';
 import { staffApi } from './staffService';
 import { tokenStore } from '../auth/authService';
 import './StaffDashboard.css';
@@ -41,7 +45,18 @@ const NAVIGATION = [
   ['reports', '✎', 'Issue Reports'],
   ['analyzer', '✦', 'AI Report Analyzer'],
   ['usage', '▨', 'Usage Reports'],
+  ['audit-logs', '≡', 'Audit Logs'],
 ];
+
+const TAB_LEAD = {
+  reservations: 'Every booking, filtered by date or status, plus walk-ins for students without a booking.',
+  checkin: 'Scan a student’s QR code or type the booking reference to check them in and out.',
+  rooms: 'Switch rooms in and out of maintenance. Existing bookings are not cancelled.',
+  waitlist: 'Students waiting for a room. Offers go out automatically when a room frees up.',
+  extensions: 'Students asking for extra time. Approve only if nobody needs the room next.',
+  reports: 'Problems students reported after using a room, with the AI’s classification.',
+  analyzer: 'Reports the AI could not classify with confidence, waiting for your decision.',
+};
 
 const STATUS_LABELS = {
   confirmed: 'Confirmed', held: 'Held', checked_in: 'Checked In', checked_out: 'Checked Out',
@@ -103,12 +118,13 @@ function BookingTable({ bookings, onSelect }) {
             <th>Room</th>
             <th>Time</th>
             <th>Status</th>
+            <th>Key record</th>
             <th>Action</th>
           </tr>
         </thead>
         <tbody>
           {bookings.length === 0 ? (
-            <tr><td colSpan={5}>No bookings for today.</td></tr>
+            <tr><td colSpan={6}>No bookings for today.</td></tr>
           ) : (
             bookings.map((b) => (
               <tr key={b.id}>
@@ -119,6 +135,7 @@ function BookingTable({ bookings, onSelect }) {
                 <td>{b.room_code}</td>
                 <td>{b.start_time}–{b.end_time}</td>
                 <td><span className={statusClass(b.status)}>{label(b.status)}</span></td>
+                <td><KeyRecord booking={b} /></td>
                 <td>
                   <button className="staff-mini-button" type="button" onClick={() => onSelect(b)}>
                     Open
@@ -134,7 +151,10 @@ function BookingTable({ bookings, onSelect }) {
 }
 
 export default function StaffDashboard({ token, user }) {
-  const [tab, setTab] = useState('dashboard');
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'audit-logs' ? 'audit-logs' : 'dashboard');
+  const [auditFilters, setAuditFilters] = useState(auditFiltersFromUrl);
+  const [auditSelection, setAuditSelection] = useState(0);
+  const [auditRefresh, setAuditRefresh] = useState(0);
   const [data, setData] = useState({ bookings: [], rooms: [], waitlist: [], extensions: [], reports: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -148,6 +168,8 @@ export default function StaffDashboard({ token, user }) {
   const [summary, setSummary] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [now, setNow] = useState(new Date());
+  const [refreshKey, setRefreshKey] = useState(0); // bumps after each refresh so the issue widgets reload too
+  const [reportFilter, setReportFilter] = useState(null); // { room_id, room_code, category, label } from Frequent issues
 
   const pendingExtensions = data.extensions.filter((x) => x.status === 'pending').length;
 
@@ -166,6 +188,7 @@ export default function StaffDashboard({ token, user }) {
       ]);
       setData(snapshot);
       setQueue(reviewQueue);
+      setRefreshKey((k) => k + 1);
       setLoadError('');
     } catch (err) {
       setLoadError(err.message);
@@ -176,6 +199,14 @@ export default function StaffDashboard({ token, user }) {
 
   useEffect(() => {
     load();
+  }, [load]);
+
+    // Pick up new reports, requests and bookings without pressing Refresh (only while the tab is visible)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, 60 * 1000);
+    return () => window.clearInterval(timer);
   }, [load]);
 
   // Extension requests arrive in the last 15 minutes of a booking, so keep the list fresh while it is open
@@ -285,8 +316,7 @@ export default function StaffDashboard({ token, user }) {
           item.ai_suggestion?.category ??
           (CATEGORY_OPTIONS.some(([id]) => id === item.student_category) ? item.student_category : 'other'),
         severity: item.ai_suggestion?.severity ?? 'medium',
-        summary: item.ai_suggestion?.summary ?? '',
-        note: '',
+        summary: item.ai_suggestion?.summary ?? item.description.trim().slice(0, 200),        note: '',
       }
     );
   }
@@ -315,6 +345,14 @@ export default function StaffDashboard({ token, user }) {
     [data]
   );
 
+    // Numbers shown on the sidebar so staff can see what needs attention
+  const badges = {
+    waitlist: stats.waiting,
+    extensions: data.extensions.filter((x) => x.status === 'pending').length,
+    reports: stats.openReports,
+    analyzer: queue.pending_count,
+  };
+
   // Next student still to arrive (earliest confirmed booking today)
   const nextArrival = useMemo(
     () =>
@@ -336,8 +374,24 @@ export default function StaffDashboard({ token, user }) {
     return Object.values(groups);
   }, [data.rooms]);
 
+  // Issue Reports table, optionally narrowed to one room + problem picked in "Frequent issues"
+  const shownReports = reportFilter
+    ? data.reports.filter((r) => r.room_id === reportFilter.room_id && r.category_key === reportFilter.category)
+    : data.reports;
+
+  function showHotspot(h) {
+    setReportFilter({ room_id: h.room_id, room_code: h.room_code, category: h.category, label: h.label });
+    go('reports');
+  }
+
   const tabName = NAVIGATION.find(([id]) => id === tab)?.[2] ?? 'Dashboard';
   const initials = (user?.name || 'Library Staff').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+
+  function openAuditLogs(filters = {}) {
+    setAuditFilters(filters);
+    setAuditSelection(value => value + 1);
+    go('audit-logs');
+  }
 
   function go(id) {
     setTab(id);
@@ -376,9 +430,7 @@ export default function StaffDashboard({ token, user }) {
               {id === 'extensions' && pendingExtensions > 0 && (
                 <em className="staff-nav-badge">{pendingExtensions}</em>
               )}
-              {id === 'analyzer' && queue.pending_count > 0 && (
-                <em className="staff-nav-badge">{queue.pending_count}</em>
-              )}
+              {badges[id] > 0 && <em className="staff-nav-badge">{badges[id]}</em>}
             </button>
           ))}
         </nav>
@@ -430,16 +482,15 @@ export default function StaffDashboard({ token, user }) {
               <p className="staff-lead">
                 {tab === 'dashboard'
                   ? `${now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Perpustakaan Sultanah Zanariah`
-                  : 'Manage reservations, keys, waiting lists and library facilities in one place.'}
-              </p>
+                  : TAB_LEAD[tab] ?? 'Manage reservations, keys, waiting lists and library facilities in one place.'}              </p>
             </div>
             <div className="staff-mode">
               <span className="staff-demo-indicator">Live data · connected to the library database</span>
-              <button className="staff-refresh" type="button" onClick={load} disabled={busy}>↻ Refresh</button>
+              <button className="staff-refresh" type="button" onClick={tab === 'audit-logs' ? () => setAuditRefresh(value => value + 1) : load} disabled={busy}>↻ Refresh</button>
             </div>
           </div>
 
-          {loadError && (
+          {loadError && tab !== 'audit-logs' && (
             <div className="staff-notice is-error" role="alert">
               {loadError}
               <button type="button" onClick={load}>Retry</button>
@@ -554,6 +605,8 @@ export default function StaffDashboard({ token, user }) {
                   </section>
                 </div>
               </div>
+
+              <IssueWidgets token={token} refreshKey={refreshKey} onGo={go} onPickHotspot={showHotspot} />
             </>
           )}
 
@@ -768,8 +821,17 @@ export default function StaffDashboard({ token, user }) {
 
           {/* ISSUE REPORTS */}
           {tab === 'reports' && (
+            <>
+            <FrequentIssues token={token} refreshKey={refreshKey} filter={reportFilter} onFilter={setReportFilter} />
             <section className="staff-panel">
               <h2>Student Facility Issue Reports</h2>
+
+              {reportFilter && (
+                <p className="ii-filter" role="status">
+                  Showing {reportFilter.room_code} · {reportFilter.label} ({shownReports.length})
+                  <button type="button" onClick={() => setReportFilter(null)} aria-label="Show all reports">×</button>
+                </p>
+              )}
 
               <div className="staff-table-scroll">
                 <table className="staff-table">
@@ -786,8 +848,8 @@ export default function StaffDashboard({ token, user }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.reports.length ? (
-                      data.reports.map((report) => (
+                    {shownReports.length ? (
+                      shownReports.map((report) => (
                         <tr key={report.id}>
                           <td>{report.reference}</td>
                           <td>{report.room}</td>
@@ -830,16 +892,18 @@ export default function StaffDashboard({ token, user }) {
                         </tr>
                       ))
                     ) : (
-                      <tr><td colSpan={8}>No issue reports yet.</td></tr>
+                      <tr><td colSpan={8}>{reportFilter ? 'None of the latest 100 reports match.' : 'No issue reports yet.'}</td></tr>
                     )}
                   </tbody>
                 </table>
               </div>
             </section>
+            </>
           )}
 
           {/* REPORT ANALYZER + REVIEW QUEUE */}
           {tab === 'usage' && <UsageReports token={token} />}
+          {tab === 'audit-logs' && <AuditLogs key={auditSelection} token={token} initialFilters={auditFilters} refreshKey={auditRefresh} />}
 
           {tab === 'analyzer' && (
             <>
@@ -862,18 +926,19 @@ export default function StaffDashboard({ token, user }) {
                         <p>
                           <strong>Student:</strong> {item.student_name} chose “{categoryLabel(item.student_category)}”
                         </p>
-                        <p>{item.description}</p>
-                        {item.image_url && (
+                        <p className="staff-quote">{item.description}</p>                        {item.image_url && (
                           <p><a href={item.image_url} target="_blank" rel="noreferrer">View photo</a></p>
                         )}
-                        <p className="staff-muted">
-                          {REASON_LABELS[item.reason] ?? item.reason}
-                          {item.ai_suggestion &&
-                            ` · AI suggested ${categoryLabel(item.ai_suggestion.category)} / ${item.ai_suggestion.severity} (${Math.round(item.ai_suggestion.confidence * 100)}% sure)`}
+                                                <p className="staff-review-reason">
+                          <span className="staff-reason-badge">{REASON_LABELS[item.reason] ?? item.reason}</span>
+                          {item.ai_suggestion && (
+                            <span className="staff-muted">
+                              AI suggested {categoryLabel(item.ai_suggestion.category)} / {item.ai_suggestion.severity} ({Math.round(item.ai_suggestion.confidence * 100)}% sure)
+                            </span>
+                          )}
                         </p>
 
-                        <div className="staff-form-grid">
-                          <label>
+                        <div className="staff-form-grid staff-review-form">                          <label>
                             Category
                             <select
                               className="staff-input"
@@ -942,6 +1007,7 @@ export default function StaffDashboard({ token, user }) {
           <span>NOIDEA · Universiti Teknologi Malaysia</span>
         </footer>
       </div>
+      <LibraryChat key={user?.id} token={token} role="staff" onOpenAuditLogs={openAuditLogs} />
     </div>
   );
 }

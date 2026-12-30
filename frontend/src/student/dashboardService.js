@@ -9,7 +9,22 @@
 
 const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
 
-export async function fetchDashboard(token) {
+const pendingDashboardRequests = new Map();
+
+export function fetchDashboard(token) {
+  if (pendingDashboardRequests.has(token)) {
+    return pendingDashboardRequests.get(token);
+  }
+
+  const pending = requestDashboard(token).finally(() => {
+    pendingDashboardRequests.delete(token);
+  });
+
+  pendingDashboardRequests.set(token, pending);
+  return pending;
+}
+
+async function requestDashboard(token) {
   let response;
   try {
     response = await fetch(`${API_URL}/student/dashboard`, {

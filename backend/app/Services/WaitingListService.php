@@ -100,6 +100,13 @@ private function releaseNoShow(int $bookingId, Carbon $deadline, Carbon $now): b
         $booking->status = Booking::STATUS_NO_SHOW;
         $booking->save();
 
+        $this->notify(
+            $booking->user_id,
+            'booking_no_show',
+            "Your booking for {$this->roomName($booking)} at {$this->time($booking->start_at)} was cancelled because "
+                .'you did not check in within '.self::CHECK_IN_GRACE_MINUTES.' minutes.'
+        );
+
         return $booking;
     });
 
@@ -116,13 +123,6 @@ private function releaseNoShow(int $bookingId, Carbon $deadline, Carbon $now): b
         'grace_minutes' => self::CHECK_IN_GRACE_MINUTES,
         'released_at' => $now->toIso8601String(),
     ]);
-
-    $this->notify(
-        $booking->user_id,
-        'booking_no_show',
-        "Your booking for {$this->roomName($booking)} at {$this->time($booking->start_at)} was cancelled because "
-            .'you did not check in within '.self::CHECK_IN_GRACE_MINUTES.' minutes.'
-    );
 
     return true;
 }
@@ -267,27 +267,26 @@ private function releaseNoShow(int $bookingId, Carbon $deadline, Carbon $now): b
             $fresh->status = WaitingList::STATUS_OFFERED;
             $fresh->save();
 
-            return WaitingListOffer::create([
+            $offer = WaitingListOffer::create([
                 'waiting_list_entry_id' => $fresh->id,
                 'booking_id' => $booking->id,
                 'offered_at' => $now,
                 'expires_at' => $now->copy()->addMinutes(self::OFFER_MINUTES),
                 'status' => WaitingListOffer::STATUS_PENDING,
             ])->setRelation('booking', $booking->setRelation('room', $room));
+
+            // Keep the offer, hold and notification atomic.
+            $this->notify(
+                $fresh->user_id,
+                'waiting_list_offer',
+                "{$this->roomName($offer->booking)} is free for {$this->time($start)} – {$this->time($end)}. "
+                    .'Accept it on the Waiting List page within '.self::OFFER_MINUTES.' minutes.'
+            );
+
+            return $offer;
         });
 
-        if (! $offer) {
-            return false;
-        }
-
-        $this->notify(
-            $entry->user_id,
-            'waiting_list_offer',
-            "{$this->roomName($offer->booking)} is free for {$this->time($start)} – {$this->time($end)}. "
-                .'Accept it on the Waiting List page within '.self::OFFER_MINUTES.' minutes.'
-        );
-
-        return true;
+        return $offer !== null;
     }
 
     /* ------------------------------------------------------------------
