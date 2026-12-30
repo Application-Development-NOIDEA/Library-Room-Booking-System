@@ -362,17 +362,11 @@ export function AuthLoading() {
   );
 }
 
-/* ---------- Staff accounts use the staff interface ---------- */
-
-export function StaffSignedIn({ user, onLogout }) {
+export function UnsupportedRole({ onLogout }) {
   return (
     <AuthShell>
-      <p className="auth-eyebrow">SIGNED IN AS STAFF</p>
-      <h1>Hello, {user.name.split(/\s+/)[0]}</h1>
-      <p className="auth-lead">This account belongs to library staff. Open the staff dashboard to manage reservations and check-ins.</p>
-      <a className="auth-submit auth-submit-link" href="/staff.html">
-        Open Staff Dashboard
-      </a>
+      <h1>Account access unavailable</h1>
+      <p className="auth-lead">Please sign in with a student or library staff account.</p>
       <button type="button" className="auth-submit secondary" onClick={onLogout}>
         Sign out
       </button>
