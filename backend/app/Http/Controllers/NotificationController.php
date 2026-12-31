@@ -36,6 +36,8 @@ class NotificationController extends Controller
         'booking_cancelled_by_staff' => 'Your booking was cancelled',
         'extension_approved' => 'Extension approved',
         'extension_rejected' => 'Extension not approved',
+        'report_in_progress' => 'Your report is being handled',
+        'report_resolved' => 'Your reported problem is fixed',
     ];
 
     /** Where the "action" button in the bell takes the student. */
@@ -50,6 +52,8 @@ class NotificationController extends Controller
         'booking_cancelled_by_staff' => ['label' => 'Book again', 'page' => 'rooms'],
         'extension_approved' => ['label' => 'See my bookings', 'page' => 'bookings'],
         'extension_rejected' => ['label' => 'See my bookings', 'page' => 'bookings'],
+        'report_in_progress' => ['label' => 'See my reports', 'page' => 'feedback'],
+        'report_resolved' => ['label' => 'See my reports', 'page' => 'feedback'],
     ];
 
     public function index(Request $request): JsonResponse

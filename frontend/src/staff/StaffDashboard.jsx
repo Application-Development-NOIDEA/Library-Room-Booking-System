@@ -7,6 +7,7 @@ import KeyRecord from './KeyRecord';
 import ReportAnalyzer from './ReportAnalyzer';
 import UsageReports from './UsageReports';
 import { FrequentIssues, IssueWidgets } from './IssueInsights';
+import ReportUpdateDialog from './ReportUpdateDialog';
 import { staffApi } from './staffService';
 import { tokenStore } from '../auth/authService';
 import './StaffDashboard.css';
@@ -170,6 +171,7 @@ export default function StaffDashboard({ token, user }) {
   const [now, setNow] = useState(new Date());
   const [refreshKey, setRefreshKey] = useState(0); // bumps after each refresh so the issue widgets reload too
   const [reportFilter, setReportFilter] = useState(null); // { room_id, room_code, category, label } from Frequent issues
+  const [reportUpdate, setReportUpdate] = useState(null); // { report, status } waiting for the staff note
 
   const pendingExtensions = data.extensions.filter((x) => x.status === 'pending').length;
 
@@ -280,9 +282,23 @@ export default function StaffDashboard({ token, user }) {
     act(() => staffApi.decideExtension(token, item.id, decision), `Extension ${decision}.`);
   }
 
+  // In progress / Resolved: ask for an optional note first, then the student is notified
   function changeReportStatus(report, status) {
+    if (status === 'in_progress' || status === 'resolved') {
+      setReportUpdate({ report, status });
+      return;
+    }
+    saveReportStatus(report, status, '');
+  }
+
+  async function saveReportStatus(report, status, note) {
     setSummary(null);
-    act(() => staffApi.setReportStatus(token, report.id, status), `${report.reference} is now ${label(status)}.`);
+    const result = await act(
+      () => staffApi.setReportStatus(token, report.id, status, note),
+      (res) => `${report.reference} is now ${label(status)}.${res?.notified ? ' The student has been notified.' : ''}`
+    );
+    setReportUpdate(null); // on error the message shows in the notice bar
+    return result;
   }
 
   function generateSummary() {
@@ -1008,6 +1024,15 @@ export default function StaffDashboard({ token, user }) {
         </footer>
       </div>
       <LibraryChat key={user?.id} token={token} role="staff" onOpenAuditLogs={openAuditLogs} />
+      {reportUpdate && (
+        <ReportUpdateDialog
+          report={reportUpdate.report}
+          status={reportUpdate.status}
+          busy={busy}
+          onCancel={() => setReportUpdate(null)}
+          onConfirm={(note) => saveReportStatus(reportUpdate.report, reportUpdate.status, note)}
+        />
+      )}
     </div>
   );
 }

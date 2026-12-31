@@ -23,6 +23,8 @@ class NotificationMailer
         'booking_cancelled_by_staff' => ['title' => 'Your booking was cancelled', 'button' => 'Book again', 'urgent' => true],
         'extension_approved' => ['title' => 'Your extension was approved', 'button' => 'See my bookings', 'urgent' => true],
         'extension_rejected' => ['title' => 'Your extension was not approved', 'button' => 'See my bookings', 'urgent' => true],
+        'report_in_progress' => ['title' => 'Your report is being handled', 'button' => 'See my reports', 'urgent' => false],
+        'report_resolved' => ['title' => 'Your reported problem is fixed', 'button' => 'See my reports', 'urgent' => false],
         'waiting_list_offer' => [
             'title' => 'A room is free for you',
             'button' => 'Accept the room',

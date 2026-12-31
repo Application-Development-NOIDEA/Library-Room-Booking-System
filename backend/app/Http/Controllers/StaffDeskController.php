@@ -488,6 +488,10 @@ class StaffDeskController extends Controller
     {
         $data = $request->validate([
             'status' => ['required', Rule::in(['submitted', 'in_progress', 'resolved'])],
+            // Optional message for the student, e.g. "The router was replaced."
+            'note' => ['nullable', 'string', 'max:300'],
+        ], [
+            'note.max' => 'Keep the note under 300 characters.',
         ]);
         $from = $report->status;
 
@@ -495,7 +499,49 @@ class StaffDeskController extends Controller
         $report->save();
 
         AuditLogger::record('report_status_changed', $request->user(), $report, ['from' => $from, 'to' => $report->status]);
-        return response()->json(['report' => ['id' => $report->id, 'status' => $report->status]]);
+
+        $notified = $from !== $report->status && $this->notifyReportUpdate($report, $data['note'] ?? null);
+
+        return response()->json([
+            'report' => ['id' => $report->id, 'status' => $report->status],
+            'notified' => $notified,
+        ]);
+    }
+
+    /**
+     * Tell the student their report is being worked on / has been fixed.
+     * Moving a report back to "submitted" sends nothing.
+     */
+    private function notifyReportUpdate(IssueReport $report, ?string $note): bool
+    {
+        if (! in_array($report->status, [IssueReport::STATUS_IN_PROGRESS, IssueReport::STATUS_RESOLVED], true)) {
+            return false;
+        }
+
+        $report->loadMissing('room:id,room_name');
+        $problem = strtolower(Str::headline($report->issue_category));
+        $problem = $problem === 'wifi' ? 'Wi-Fi' : $problem;
+        $room = $report->room?->room_name ?? 'the room';
+        $reference = 'RPT-'.str_pad((string) $report->id, 4, '0', STR_PAD_LEFT);
+
+        $message = $report->status === IssueReport::STATUS_RESOLVED
+            ? "Your {$problem} report for {$room} ({$reference}) has been fixed. Thank you for letting us know."
+            : "Library staff are now working on your {$problem} report for {$room} ({$reference}).";
+
+        $note = trim(preg_replace('/\s+/', ' ', strip_tags((string) $note)));
+        if ($note !== '') {
+            $message .= ' Note from staff: '.$note;
+        }
+
+        \App\Models\UserNotification::create([
+            'user_id' => $report->user_id,
+            'message_type' => $report->status === IssueReport::STATUS_RESOLVED ? 'report_resolved' : 'report_in_progress',
+            'message' => $message,
+            'delivered_at' => now(),
+            'status' => 'sent',
+        ]);
+
+        return true;
     }
 
     /* ================================================================== */
