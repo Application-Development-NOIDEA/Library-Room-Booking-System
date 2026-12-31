@@ -8,6 +8,7 @@ import ReportAnalyzer from './ReportAnalyzer';
 import UsageReports from './UsageReports';
 import { FrequentIssues, IssueWidgets } from './IssueInsights';
 import ReportUpdateDialog from './ReportUpdateDialog';
+import RebookDialog from './RebookDialog';
 import { staffApi } from './staffService';
 import { tokenStore } from '../auth/authService';
 import './StaffDashboard.css';
@@ -172,6 +173,7 @@ export default function StaffDashboard({ token, user }) {
   const [refreshKey, setRefreshKey] = useState(0); // bumps after each refresh so the issue widgets reload too
   const [reportFilter, setReportFilter] = useState(null); // { room_id, room_code, category, label } from Frequent issues
   const [reportUpdate, setReportUpdate] = useState(null); // { report, status } waiting for the staff note
+  const [rebookFor, setRebookFor] = useState(null); // urgent report whose room staff want to close
 
   const pendingExtensions = data.extensions.filter((x) => x.status === 'pending').length;
 
@@ -281,6 +283,10 @@ export default function StaffDashboard({ token, user }) {
   function decideExtension(item, decision) {
     act(() => staffApi.decideExtension(token, item.id, decision), `Extension ${decision}.`);
   }
+
+  // Urgent = the AI's (or staff's) trusted severity is high
+  const isUrgent = (r) => Boolean(r.ai && r.ai.state !== 'needs_review' && r.ai.severity === 'high');
+  const roomStatus = (id) => data.rooms.find((room) => room.id === id)?.status;
 
   // In progress / Resolved: ask for an optional note first, then the student is notified
   function changeReportStatus(report, status) {
@@ -904,6 +910,20 @@ export default function StaffDashboard({ token, user }) {
                               <option value="in_progress">In Progress</option>
                               <option value="resolved">Resolved</option>
                             </select>
+                            {isUrgent(report) && report.status !== 'resolved' && (
+                              roomStatus(report.room_id) === 'active' ? (
+                                <button
+                                  type="button"
+                                  className="rbk-trigger"
+                                  disabled={busy}
+                                  onClick={() => setRebookFor(report)}
+                                >
+                                  <span aria-hidden="true">!</span> Close room &amp; move bookings
+                                </button>
+                              ) : (
+                                <small className="rbk-closed">Room closed</small>
+                              )
+                            )}
                           </td>
                         </tr>
                       ))
@@ -1024,6 +1044,18 @@ export default function StaffDashboard({ token, user }) {
         </footer>
       </div>
       <LibraryChat key={user?.id} token={token} role="staff" onOpenAuditLogs={openAuditLogs} />
+      {rebookFor && (
+        <RebookDialog
+          token={token}
+          report={rebookFor}
+          onClose={() => setRebookFor(null)}
+          onDone={async (message) => {
+            setRebookFor(null);
+            setNotice(message);
+            await load();
+          }}
+        />
+      )}
       {reportUpdate && (
         <ReportUpdateDialog
           report={reportUpdate.report}
