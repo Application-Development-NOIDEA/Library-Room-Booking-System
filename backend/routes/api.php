@@ -22,6 +22,7 @@ use App\Http\Controllers\WaitingListController;
 use App\Http\Controllers\StaffIssueInsightsController;
 use App\Http\Controllers\StaffIssueReviewController;
 use App\Http\Controllers\StaffReportSummaryController;
+use App\Http\Controllers\StaffRoomRebookController;
 use App\Http\Controllers\StaffDeskController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -116,6 +117,9 @@ Route::middleware(['auth:sanctum', 'role:staff'])->prefix('staff')->group(functi
 
     // Rooms, waiting list, extensions, issue reports
     Route::patch('/rooms/{room}/status', [StaffDeskController::class, 'setRoomStatus'])->whereNumber('room');
+    // Urgent issue: close the room and move the students booked there
+    Route::get('/rooms/{room}/rebook-preview', [StaffRoomRebookController::class, 'preview'])->whereNumber('room');
+    Route::post('/rooms/{room}/close-and-rebook', [StaffRoomRebookController::class, 'apply'])->whereNumber('room');
     Route::post('/waitlist/process', [StaffDeskController::class, 'processWaitlist']);
     Route::patch('/extensions/{extension}/decision', [StaffDeskController::class, 'decideExtension'])->whereNumber('extension');
     Route::patch('/reports/{report}/status', [StaffDeskController::class, 'setReportStatus'])->whereNumber('report');

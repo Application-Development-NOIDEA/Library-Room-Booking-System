@@ -89,6 +89,10 @@ export const staffApi = {
   processWaitlist: (token) => staffRequest(token, '/waitlist/process', { method: 'POST' }),
   decideExtension: (token, id, decision) =>
     staffRequest(token, `/extensions/${id}/decision`, { method: 'PATCH', body: { decision } }),
+  // Urgent issue: see who is booked in a room, then close it and move them to similar rooms
+  rebookPreview: (token, roomId) => staffRequest(token, `/rooms/${roomId}/rebook-preview`),
+  closeAndRebook: (token, roomId, reportId, note = '') =>
+    staffRequest(token, `/rooms/${roomId}/close-and-rebook`, { method: 'POST', body: { report_id: reportId, note } }),
   // note (optional) is sent to the student with the update
   setReportStatus: (token, id, status, note = '') =>
     staffRequest(token, `/reports/${id}/status`, { method: 'PATCH', body: { status, note } }),
