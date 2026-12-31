@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import "./MyBookings.css";
 import BookingQr from "./BookingQr";
+import AddToCalendar from "./AddToCalendar";
 import BookingCheckInGuide from "./BookingCheckInGuide";
 import { useAuth } from "../auth/AuthContext";
 import { USE_MOCK_AUTH } from "../auth/authService";
@@ -354,6 +355,13 @@ export default function MyBookings() {
                     View QR
                     <span aria-hidden="true">↗</span>
                   </button>
+
+                  {booking.tab === "Upcoming" && (
+                    <AddToCalendar
+                      booking={{ reference: booking.id, room: booking.room, start: booking.startAt, end: booking.endAt }}
+                      buttonClass="booking-button secondary"
+                    />
+                  )}
 
                   {booking.extendFrom &&
                     (booking.extensionPending ? (

@@ -1,6 +1,7 @@
 import "./BookingConfirmation.css";
 import { formatBookingDate, formatTimeRange } from "./bookingService";
 import BookingCheckInGuide from "./BookingCheckInGuide";
+import AddToCalendar from "./AddToCalendar";
 
 /**
  * Shown right after a booking is made.
@@ -57,6 +58,16 @@ export default function BookingConfirmation({ booking, onViewBookings, onBookAno
         <button type="button" className="btn-primary" onClick={onViewBookings}>
           View My Bookings &amp; QR
         </button>
+        <AddToCalendar
+          booking={{
+            reference: booking.reference,
+            room: booking.room_name,
+            start: booking.start_at,
+            end: booking.end_at,
+            location: booking.location,
+          }}
+          buttonClass="btn-secondary"
+        />
         <button type="button" className="btn-secondary" onClick={onBookAnother}>
           Book another room
         </button>
