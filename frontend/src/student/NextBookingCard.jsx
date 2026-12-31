@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { USE_MOCK_AUTH } from "../auth/authService";
 import { cancelBooking, requestExtension } from "./bookingService";
 import BookingQr from "./BookingQr";
+import AddToCalendar from "./AddToCalendar";
 import "./NextBookingCard.css";
 
 const CHECK_IN_MINUTES = 15; // after the start, before the room goes to the waiting list
@@ -219,6 +220,13 @@ export default function NextBookingCard({ booking, token, onChanged, onNavigate 
               <button type="button" className="next-btn" onClick={() => setPanel(panel === "cancel" ? null : "cancel")}>
                 Cancel
               </button>
+            )}
+            {stage !== "ended" && (
+              <AddToCalendar
+                booking={{ reference: booking.id, room: booking.room, start: booking.start, end: booking.end }}
+                buttonClass="next-btn"
+                tone="dark"
+              />
             )}
             <button type="button" className="next-btn ghost" onClick={() => onNavigate?.("bookings")}>
               All bookings →
