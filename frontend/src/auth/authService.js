@@ -73,9 +73,26 @@ async function request(path, { method = "GET", body, token } = {}) {
   return data;
 }
 
+// Reuse an existing authentication request for the same token.
+const pendingMeRequests = new Map();
+
+function fetchCurrentUser(token) {
+  if (pendingMeRequests.has(token)) {
+    return pendingMeRequests.get(token);
+  }
+
+  const pending = request("/auth/me", { token })
+    .finally(() => {
+      pendingMeRequests.delete(token);
+    });
+
+  pendingMeRequests.set(token, pending);
+  return pending;
+}
+
 const realApi = {
   login: (email, password) => request("/auth/login", { method: "POST", body: { email, password } }),
-  me: (token) => request("/auth/me", { token }),
+  me: fetchCurrentUser,
   updateProfile: (token, fields) => request("/profile", { method: "PUT", token, body: fields }),
   logout: (token) => request("/auth/logout", { method: "POST", token }),
   changePassword: (token, fields) => request("/auth/password", { method: "PUT", token, body: fields }),

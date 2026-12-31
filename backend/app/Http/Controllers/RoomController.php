@@ -77,9 +77,14 @@ class RoomController extends Controller
     public function index()
     {
         $groups = Room::where('status', 'active')
-            ->orderBy('id')
-            ->get()
-            ->groupBy('room_type');
+        ->orderBy('id')
+        ->get([
+            'id',
+            'room_type',
+            'capacity',
+            'facilities',
+        ])
+        ->groupBy('room_type');
 
         $result = [];
 

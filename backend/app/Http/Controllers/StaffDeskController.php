@@ -195,6 +195,7 @@ class StaffDeskController extends Controller
             return response()->json(['message' => $error, 'result' => 'refused', 'booking' => $this->row($booking->fresh(['room', 'user']))], 422);
         }
 
+        AuditLogger::record($action === 'checked_in' ? 'check_in' : 'check_out', $request->user(), $booking);
         $fresh = $booking->fresh(['room', 'user']);
 
         return response()->json([
