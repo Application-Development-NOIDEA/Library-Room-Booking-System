@@ -110,10 +110,6 @@ html {
     0 18px 34px -20px rgb(88 26 43 / 60%);
 }
 
-.student-dashboard .dash-next.empty {
-  box-shadow: var(--shadow-card);
-}
-
 /* ---------- Buttons ---------- */
 
 .student-dashboard .dash-button {

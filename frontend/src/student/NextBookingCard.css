@@ -7,6 +7,8 @@
   border-radius: 18px;
   background: linear-gradient(135deg, #75243a 0%, #5c1a2c 100%);
   color: white;
+  /* Gold edge + soft shadow, same as the staff "Front desk" card */
+  box-shadow: inset 0 -3px 0 #b49250, 0 18px 34px -20px rgb(88 26 43 / 60%);
 }
 
 .next-card-top {

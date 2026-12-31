@@ -42,12 +42,8 @@
   border-radius: 18px;
   background: linear-gradient(135deg, #75243a 0%, #5c1a2c 100%);
   color: white;
-}
-
-.student-dashboard .dash-next.empty {
-  border: 1px dashed #dcd5df;
-  background: white;
-  color: inherit;
+  /* Gold edge + soft shadow, same as the staff "Front desk" card */
+  box-shadow: inset 0 -3px 0 #b49250, 0 18px 34px -20px rgb(88 26 43 / 60%);
 }
 
 .student-dashboard .dash-next-top {
@@ -82,10 +78,6 @@
   margin: 0;
   color: rgb(255 255 255 / 85%);
   font-size: 14px;
-}
-
-.student-dashboard .dash-next.empty .dash-next-meta {
-  color: var(--dash-muted);
 }
 
 .student-dashboard .dash-next-meta span {
@@ -127,11 +119,6 @@
   color: #3b2a0c;
 }
 
-.student-dashboard .dash-next.empty .dash-button.primary {
-  background: var(--dash-maroon);
-  color: white;
-}
-
 .student-dashboard .dash-button.secondary {
   border-color: rgb(255 255 255 / 35%);
   background: transparent;
@@ -169,7 +156,7 @@
 .student-dashboard .dash-stat strong {
   color: var(--dash-maroon);
   font-size: 30px;
-  font-weight: 400;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -412,8 +399,18 @@
 }
 
 @media (max-width: 600px) {
+  /* Two tiles per row like the staff dashboard; an odd last tile takes the full row */
   .student-dashboard .dash-stats {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .student-dashboard .dash-stat {
+    padding: 16px;
+  }
+
+  .student-dashboard .dash-stat:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 
   .student-dashboard .dash-next {

@@ -1,7 +1,7 @@
 :root {
   font-family: "Segoe UI", Arial, sans-serif;
   color: #2d2930;
-  background: #f5f5f7;
+  /* No background here: the warm page background comes from theme.css (same as staff) */
 
   --maroon: #75243a;
   --maroon-dark: #581a2b;

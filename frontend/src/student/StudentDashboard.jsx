@@ -139,11 +139,17 @@ export default function StudentDashboard({ onNavigate, userName = "Student" }) {
         <NextBookingCard booking={next} token={token} onChanged={load} onNavigate={go} />
       ) : (
         <section className="dash-next empty">
+          <div className="dash-next-top">
+            <span className="dash-category">YOUR NEXT BOOKING</span>
+          </div>
           <h2>No upcoming bookings</h2>
           <p className="dash-next-meta">Find a carrel, discussion or seminar room for your next study session.</p>
           <div className="dash-actions">
             <button type="button" className="dash-button primary" onClick={() => go("rooms")}>
               Book a Room
+            </button>
+            <button type="button" className="dash-button secondary" onClick={() => go("waiting-list")}>
+              Join waiting list
             </button>
           </div>
         </section>
