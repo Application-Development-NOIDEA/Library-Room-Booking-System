@@ -107,7 +107,7 @@ class StaffDeskController extends Controller
                 'reference' => 'RPT-'.str_pad((string) $r->id, 4, '0', STR_PAD_LEFT),
                 'room' => $r->room?->room_code,
                 'student' => $r->user?->name,
-                'category' => Str::headline($r->issue_category),
+                'category' => $r->issue_category === 'wifi' ? 'Wi-Fi' : Str::headline($r->issue_category),
                 // Category used by "Frequent issues" (AI/staff answer once trusted), for filtering the table
                 'category_key' => $problems->categoryOf($r),
                 'room_id' => $r->room_id,

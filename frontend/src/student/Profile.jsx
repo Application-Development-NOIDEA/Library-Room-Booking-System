@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import "./Profile.css";
 import ChangePassword from "./ChangePassword";
 import { USE_MOCK_AUTH } from "../auth/authService";
@@ -43,6 +43,9 @@ function orNotSet(value) {
   return value ? value : "Not set yet";
 }
 
+// Laravel field name -> form field name
+const SERVER_FIELDS = { name: "fullName", student_id: "matricNo", programme: "programme", year_of_study: "year", campus: "campus" };
+
 function validate(form) {
   const errors = {};
   if (form.fullName.trim().length < 3) errors.fullName = "Enter your full name.";
@@ -63,6 +66,16 @@ export default function Profile({ profile, onSave, onLogout }) {
   const [form, setForm] = useState(profile);
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState("");
+  const formRef = useRef(null);
+
+  // Scroll to and focus the first field with an error, after React has drawn it
+  function jumpToFirstError() {
+    requestAnimationFrame(() => {
+      const field = formRef.current?.querySelector(".has-error input, .has-error select, .has-error textarea");
+      field?.scrollIntoView({ behavior: "smooth", block: "center" });
+      field?.focus({ preventScroll: true });
+    });
+  }
   const [saving, setSaving] = useState(false);
 
   function update(field, value) {
@@ -97,6 +110,7 @@ export default function Profile({ profile, onSave, onLogout }) {
     setErrors(found);
     if (Object.keys(found).length > 0) {
       setNotice("Please fix the highlighted fields.");
+      jumpToFirstError();
       return;
     }
     setSaving(true);
@@ -106,7 +120,15 @@ export default function Profile({ profile, onSave, onLogout }) {
       setEditing(false);
       setNotice("Profile updated.");
     } catch (err) {
+      // Put the server's message on the field it is about (e.g. matric number already used)
+      const fromServer = {};
+      Object.entries(err.errors ?? {}).forEach(([key, messages]) => {
+        const field = SERVER_FIELDS[key];
+        if (field) fromServer[field] = Array.isArray(messages) ? messages[0] : String(messages);
+      });
+      setErrors(fromServer);
       setNotice(err.message || "Couldn't save your profile. Please try again.");
+      if (Object.keys(fromServer).length > 0) jumpToFirstError();
     } finally {
       setSaving(false);
     }
@@ -154,9 +176,11 @@ export default function Profile({ profile, onSave, onLogout }) {
         )}
       </section>
 
-      <p className="profile-notice" role="status">
-        {notice}
-      </p>
+      {!editing && (
+        <p className="profile-notice" role="status">
+          {notice}
+        </p>
+      )}
 
       {isIncomplete && !editing && (
         <p className="profile-notice">
@@ -178,7 +202,7 @@ export default function Profile({ profile, onSave, onLogout }) {
           </dl>
         </section>
       ) : (
-        <form className="profile-card" onSubmit={handleSubmit} noValidate>
+        <form className="profile-card" onSubmit={handleSubmit} noValidate ref={formRef}>
           <h3>Edit details</h3>
 
           <div className="profile-grid">
@@ -264,6 +288,12 @@ export default function Profile({ profile, onSave, onLogout }) {
             </div>
             {errors.campus && <small className="profile-error">{errors.campus}</small>}
           </fieldset>
+
+          {notice && (
+            <p className="profile-notice profile-form-notice" role="alert">
+              {notice}
+            </p>
+          )}
 
           <div className="profile-actions">
             <button type="submit" className="profile-button primary" disabled={saving}>

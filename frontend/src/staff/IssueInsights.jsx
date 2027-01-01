@@ -88,7 +88,7 @@ export function FrequentIssues({ token, refreshKey, filter, onFilter }) {
         <div>
           <h2>Frequent issues</h2>
           <p className="staff-muted">
-            {data ? `${data.total} reports from ${niceDate(data.from)} to ${niceDate(data.to)}, by room and problem.` : 'Loading…'}
+            {data ? `${data.total} ${data.total === 1 ? 'report' : 'reports'} from ${niceDate(data.from)} to ${niceDate(data.to)}, by room and problem.` : 'Loading…'}
           </p>
         </div>
         <div className="ii-periods" role="group" aria-label="Period">
@@ -276,7 +276,7 @@ export function IssueWidgets({ token, refreshKey, onGo, onPickHotspot }) {
               <span className={`ii-source ${s.source === 'ai' ? 'is-ai' : ''}`}>
                 {s.source === 'ai' ? '✦ AI' : 'Rule-based'}
               </span>
-              {niceDate(s.period_start)} – {niceDate(s.period_end)} · {s.total} reports
+              {niceDate(s.period_start)} – {niceDate(s.period_end)} · {s.total} {s.total === 1 ? 'report' : 'reports'}
             </p>
             <p className="ii-summary-text">{s.summary}</p>
             {s.actions.length > 0 && (
