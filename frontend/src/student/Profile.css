@@ -386,3 +386,12 @@
     color: white;
   }
 }
+/* Message shown right above Save Changes, so students see why saving did not work */
+.student-profile .profile-form-notice {
+  margin: 18px 0 0;
+  padding: 10px 14px;
+  border: 1px solid #f2c4c4;
+  border-radius: 10px;
+  background: #fff7f7;
+  color: #a12626;
+}

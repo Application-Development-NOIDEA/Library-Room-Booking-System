@@ -68,6 +68,7 @@ async function request(path, { method = "GET", body, token } = {}) {
   if (!response.ok) {
     const error = new Error(data?.message || DEFAULT_MESSAGES[response.status] || DEFAULT_MESSAGES[500]);
     error.status = response.status;
+    error.errors = data?.errors ?? null; // per-field messages from Laravel validation
     throw error;
   }
   return data;

@@ -41,6 +41,7 @@
 
 .next-card h2 {
   margin: 0 0 6px;
+  font-family: var(--font-display); /* serif, same as the staff card titles */
   font-size: 28px;
   font-weight: 400;
 }
