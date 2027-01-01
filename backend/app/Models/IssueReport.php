@@ -59,4 +59,13 @@ class IssueReport extends Model
     {
         return $this->hasOne(IssueReportAnalysis::class);
     }
+
+    /**
+     * Link to the student's photo, built from the address the request came in on
+     * (e.g. http://127.0.0.1:8000), so it works even if APP_URL is missing the port.
+     */
+    public function imageUrl(): ?string
+    {
+        return $this->image_path ? url('storage/'.ltrim($this->image_path, '/')) : null;
+    }
 }

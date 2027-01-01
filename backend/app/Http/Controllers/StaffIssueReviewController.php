@@ -7,7 +7,6 @@ use App\Models\IssueReportAnalysis;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 /**
@@ -100,7 +99,7 @@ class StaffIssueReviewController extends Controller
             'student_name' => $report->user?->name,
             'student_category' => $report->issue_category,
             'description' => $report->description,
-            'image_url' => $report->image_path ? Storage::disk('public')->url($report->image_path) : null,
+            'image_url' => $report->imageUrl(),
             'reason' => $analysis->review_reason,
             'ai_suggestion' => $analysis->ai_category === null ? null : [
                 'category' => $analysis->ai_category,

@@ -8,7 +8,6 @@ use App\Jobs\AnalyzeIssueReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 /**
@@ -149,7 +148,7 @@ class IssueReportController extends Controller
             'room_name' => $report->room?->room_name,
             'issue_category' => $report->issue_category,
             'description' => $report->description,
-            'image_url' => $report->image_path ? Storage::disk('public')->url($report->image_path) : null,
+            'image_url' => $report->imageUrl(),
             'status' => $report->status,
             'created_at' => $report->created_at?->copy()->setTimezone(self::TZ)->toIso8601String(),
         ];

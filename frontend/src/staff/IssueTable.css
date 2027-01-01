@@ -1,0 +1,54 @@
+/* Issue Reports table: status picker and photo link */
+
+/* Status: a coloured pill-shaped picker with its own arrow; the label text says the status too */
+.staff-app .staff-input.staff-status-select {
+  width: auto;
+  min-width: 148px;
+  padding: 9px 34px 9px 14px;
+  border-radius: 999px;
+  border: 1px solid #e9d8ae;
+  background-color: #fbf5e9;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%2375243a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 11px 8px;
+  color: #7a5a12;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.staff-app .staff-input.staff-status-select:hover:not(:disabled) { box-shadow: 0 2px 8px -3px rgb(88 26 43 / 25%); }
+.staff-app .staff-input.staff-status-select:disabled { cursor: wait; opacity: 0.7; }
+
+.staff-app .staff-input.staff-status-select.is-in_progress { border-color: #c9d8f0; background-color: #eef3fb; color: #2b4f86; }
+.staff-app .staff-input.staff-status-select.is-resolved { border-color: #c6e3cd; background-color: #eef7f0; color: #2f6b3a; }
+
+/* The open list uses plain colours so every option is readable */
+.staff-app .staff-input.staff-status-select option { background: #fff; color: var(--ink); font-weight: 500; }
+
+/* Photo: a small button instead of a bare blue link */
+.staff-app .staff-photo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid #ead9df;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--maroon);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.staff-app .staff-photo-link:hover { border-color: var(--maroon); background: var(--maroon-light); }
+.staff-app .staff-photo-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.staff-app .staff-photo-link svg {
+  width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.staff-app .staff-photo-link svg circle { fill: currentColor; stroke: none; }
+.staff-app .staff-photo-none { color: #b9afb6; }

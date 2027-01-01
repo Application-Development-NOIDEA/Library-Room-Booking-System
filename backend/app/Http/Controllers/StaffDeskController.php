@@ -18,7 +18,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -112,7 +111,7 @@ class StaffDeskController extends Controller
                 'category_key' => $problems->categoryOf($r),
                 'room_id' => $r->room_id,
                 'description' => $r->description,
-                'image_url' => $r->image_path ? Storage::disk('public')->url($r->image_path) : null,
+                'image_url' => $r->imageUrl(),
                 'status' => $r->status,
                  'ai' => $r->analysis ? [
                     'state' => $r->analysis->state,
