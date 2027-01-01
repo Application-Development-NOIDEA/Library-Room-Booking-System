@@ -9,6 +9,7 @@ import UsageReports from './UsageReports';
 import { FrequentIssues, IssueWidgets } from './IssueInsights';
 import ReportUpdateDialog from './ReportUpdateDialog';
 import RebookDialog from './RebookDialog';
+import './IssueTable.css';
 import { staffApi } from './staffService';
 import { tokenStore } from '../auth/authService';
 import './StaffDashboard.css';
@@ -894,16 +895,24 @@ export default function StaffDashboard({ token, user }) {
                           </td>
                           <td>
                             {report.image_url ? (
-                              <a href={report.image_url} target="_blank" rel="noreferrer">View</a>
+                              <a className="staff-photo-link" href={report.image_url} target="_blank" rel="noreferrer">
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                  <rect x="3" y="5" width="18" height="14" rx="2" />
+                                  <circle cx="9" cy="10" r="1.6" />
+                                  <path d="M21 16l-5-5-8 8" />
+                                </svg>
+                                View
+                              </a>
                             ) : (
-                              '—'
+                              <span className="staff-photo-none" aria-label="No photo">—</span>
                             )}
                           </td>
                           <td>
                             <select
-                              className="staff-input staff-select-small"
+                              className={`staff-input staff-status-select is-${report.status}`}
                               value={report.status}
                               disabled={busy}
+                              aria-label={`Status of ${report.reference}`}
                               onChange={(e) => changeReportStatus(report, e.target.value)}
                             >
                               <option value="submitted">Submitted</option>
